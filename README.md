@@ -91,17 +91,14 @@ analog signals, or historical file/container formats.
 [README integrity](.github/workflows/readme.yml) ·
 [OBS 33 compatibility](.github/workflows/obs33-compatibility.yml)
 
-The November 21 [fork CI run](https://github.com/myrqyry/obs-retro-effects/actions/runs/44911303319)
-for commit `1497405` passed Linux, Windows and macOS builds and unsigned
-Windows packaging. The only failing job was the CMake formatting check
-(gersemi 0.21.0); the separate
-[OBS 33 build](https://github.com/myrqyry/obs-retro-effects/actions/runs/44911303295)
-passed. The CMake format check is now repaired locally (gersemi 0.21.0);
-the codec-enabled Linux build and all 25 registered regression tests
-passed locally, including the eight native codec rendering cases.
-Hosted verification of the newer commits is pending. These build results
-are not equivalent to running each effect on each platform.
+All eight platform/SDK jobs passed at source checkpoint `3594549` in the [verified Actions run](https://github.com/myrqyry/obs-retro-effects/actions/runs/46096644136) (OBS 32.2.0 and 33.0.3; Linux x86_64, Windows x64, macOS Intel and Apple Silicon). The run produced eight downloadable test packages. Choose the package matching your installed OBS and architecture; CI artifacts are not tagged releases and may expire.
 
+The Linux shared verifier requires 25 registered native tests, including
+the Matrix Rain custom glyph-atlas check and eight native codec rendering
+cases. Native Windows and macOS packages include FFmpeg codecs, with the
+optional Rust dither path disabled. The fork's original CI, formatting/README
+and OBS33 compatibility workflows also passed at this merge checkpoint.
+These results are not equivalent to running every effect on each platform.
 
 Use a **source checkout with this branch's commits**, not an upstream
 release download. The Linux build needs CMake 3.28+, Ninja, C/C++
@@ -209,8 +206,7 @@ certification.
 - The VHS OSD counter and transport are **simulated**, not linked to
   playback of the underlying OBS source. The glyphs/layout are
   generic hardware-inspired designs, not a specific vendor's firmware.
-- The eight real codecs require opt-in FFmpeg. Windows/macOS packages
-  containing them have not been produced or verified.
+- The eight real codecs require FFmpeg (enabled in the shared test packages). Windows/macOS packages were built and verified; interactive codec rendering on those platforms remains unqualified.
 - Existing screenshots below are **upstream** illustrations, not images
   of the new fork-only modes.
 
