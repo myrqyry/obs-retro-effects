@@ -12,7 +12,7 @@ jobs:
     with:
       module: obs-retro-effects
       profile: full
-      targets: linux-x86_64,windows-x64,macos-x86_64
+      targets: linux-x86_64,macos-arm64
       driver: caller
       engine-revision: 1d3ef7a4abe9d79a85dd8f9a9d9548b187919c54
       linux-sdk-cache: true
