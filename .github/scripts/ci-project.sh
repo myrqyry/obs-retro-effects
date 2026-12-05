@@ -13,7 +13,9 @@ ci_build(){
 ci_test(){
   python3 "$CI_ROOT/tests/test_obs33_compat.py"
   ctest --test-dir "$CI_BUILD" -N -R "^matrix_rain_glyph_atlas$" | grep -E "Test +#[0-9]+: matrix_rain_glyph_atlas$"
-  verify_ctest
+  xvfb-run -a python3 "${OBS_CI_SCRIPTS:?}/native_ctest.py" run --build "$CI_BUILD" \
+    --output "$CI_WORK/ctest-evidence" --config RelWithDebInfo --minimum-tests "$MINIMUM_TESTS"
+  cp "$CI_WORK/ctest-evidence/ctest.xml" "$CI_WORK/ctest.xml"
 }
 ci_stage(){
   component=Legacy; rel=bin/64bit; folder=obs-plugins

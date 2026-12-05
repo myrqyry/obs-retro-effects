@@ -27,3 +27,8 @@ Local clean OBS32 build with the pinned shared SDK passed all 25 CTests,
 including codec and actual libobs rendering, verified all 36 installed
 assets and the 38-file archive. New hosted full matrix and SDK cache
 restoration remain to be qualified. Existing release workflows unchanged.
+
+Candidate `d7d358f` retains cached SDK provisioning and the complete Linux
+codec and glyph atlas gate. Use shared named CTest evidence instead of
+legacy count-only JUnit parsing; all tests must pass. Original specialized
+codec qualification and package workflows are unchanged.

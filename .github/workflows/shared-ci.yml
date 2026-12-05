@@ -8,13 +8,15 @@ permissions:
   contents: read
 jobs:
   build:
-    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@73cc0ec83c3182cb471fc977d2de676416194852
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@d7d358f6f1adc0928e00ccf5b3e1f88728d0ad9e
     with:
       module: obs-retro-effects
       profile: full
       driver: caller
-      engine-revision: 73cc0ec83c3182cb471fc977d2de676416194852
+      engine-revision: d7d358f6f1adc0928e00ccf5b3e1f88728d0ad9e
       linux-sdk-cache: true
+      retry-safe-engine-artifacts: true
+      retry-safe-artifacts: true
       required-paths: |
         .github/scripts/ci-project.sh
         .github/scripts/ci-native.py
