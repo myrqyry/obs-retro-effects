@@ -269,7 +269,8 @@ void codec_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings
 #endif
 
 	if (!filter->custom_thresholds) {
-		filter->rpza_threshold_prev_frame = lerp(0.5f, 0.0f, filter->quality); // TODO fine-tune
+		// Preserve the legacy RPZA approximation; custom thresholds override this curve.
+		filter->rpza_threshold_prev_frame = lerp(0.5f, 0.0f, filter->quality);
 		filter->rpza_threshold_solid = lerp(0.2f, 0.0f, filter->quality);
 		filter->rpza_threshold_gradient = lerp(1.0f, 0.0f, filter->quality);
 	}
@@ -536,7 +537,8 @@ void codec_bilinear_downscale(gs_texrender_t *src, gs_texrender_t *dest, int src
 	{
 		gs_eparam_t *image_param = gs_effect_get_param_by_name(effect, "image");
 		if (image_param) {
-			// TODO should this be gs_effect_set_texture_srgb?
+			// The intermediate RGBA targets preserve encoded SDR values.
+			// Do not add an extra sRGB decode to this legacy codec path.
 			gs_effect_set_texture(image_param, src_tex);
 		}
 		gs_eparam_t *multiplier_param = gs_effect_get_param_by_name(effect, "multiplier");

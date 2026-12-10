@@ -65,3 +65,12 @@ restored defaults and continued rendering. Targeted ASan/UBSan rerun:
 
 Full suites after timing/reset changes: codec-enabled 30/30,
 codec-disabled 18/18. Both module variants rebuilt successfully.
+
+## Publication qualification
+
+The pre-push check flagged two inherited codec comments. Preserved the
+legacy RPZA quality curve and non-sRGB texture binding, with regression
+checks for automatic/custom thresholds and an actual SDR color scaling
+round trip (45,125,215,255 preserved exactly on Linux OpenGL). Replaced
+the speculative comments with the verified behavior; no codec logic
+changed. No hook bypass. This test does not qualify HDR or other backends.

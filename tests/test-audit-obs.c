@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include "../src/filters/digital-glitch.h"
 #include "../src/blur/blur.h"
+#include "../src/filters/codec.h"
 
 static obs_module_t *module;
 obs_module_t *obs_current_module(void)
@@ -135,8 +136,55 @@ static void graphics_test(void)
 	CHECK(blend_balance == 0);
 	while (blend_balance > 0)
 		__wrap_gs_blend_state_pop();
+	// A uniform encoded SDR color should survive down/upscaling without
+	// an additional transfer-function conversion.
+	uint8_t color[64 * 64 * 4];
+	for (size_t i = 0; i < sizeof(color); i += 4) {
+		color[i] = 45;
+		color[i + 1] = 125;
+		color[i + 2] = 215;
+		color[i + 3] = 255;
+	}
+	const uint8_t *color_data = color;
+	gs_texture_t *color_texture = gs_texture_create(64, 64, GS_RGBA, 1, &color_data, 0);
+	CHECK(color_texture != NULL);
+	texrender_set_texture(color_texture, src);
+	codec_bilinear_downscale(src, dst, 64, 64, 32, 32);
+	CHECK(blend_balance == 0);
+	gs_texrender_reset(src);
+	codec_area_upscale(dst, src, 32, 32, 64, 64);
+	CHECK(blend_balance == 0);
+	gs_stagesurf_t *color_stage = gs_stagesurface_create(64, 64, GS_RGBA);
+	gs_stage_texture(color_stage, gs_texrender_get_texture(src));
+	uint8_t *color_map = NULL;
+	uint32_t color_pitch = 0;
+	CHECK(gs_stagesurface_map(color_stage, &color_map, &color_pitch));
+	if (color_map) {
+		const uint8_t *center = color_map + 32 * color_pitch + 32 * 4;
+		printf("CODEC_SDR_COLOR=%u,%u,%u,%u\n", center[0], center[1], center[2], center[3]);
+		for (size_t c = 0; c < 4; ++c)
+			CHECK(abs((int)center[c] - color[c]) <= 2);
+		gs_stagesurface_unmap(color_stage);
+	}
+	gs_stagesurface_destroy(color_stage);
+	gs_texture_destroy(color_texture);
 	gs_texrender_destroy(src);
 	gs_texrender_destroy(dst);
+	// The original RPZA approximation uses a linear quality-to-error curve.
+	codec_filter_data_t codec = {0};
+	retro_effects_filter_data_t codec_data = {.active_filter_data = &codec};
+	obs_data_t *codec_settings = obs_data_create();
+	codec_filter_defaults(codec_settings);
+	obs_data_set_double(codec_settings, "codec_quality", 0.5);
+	codec_filter_update(&codec_data, codec_settings);
+	CHECK(fabsf(codec.rpza_threshold_prev_frame - .25f) < .0001f);
+	CHECK(fabsf(codec.rpza_threshold_solid - .1f) < .0001f);
+	CHECK(fabsf(codec.rpza_threshold_gradient - .5f) < .0001f);
+	obs_data_set_bool(codec_settings, "codec_custom_thresholds", true);
+	obs_data_set_double(codec_settings, "codec_rpza_threshold_prev_frame", .17);
+	codec_filter_update(&codec_data, codec_settings);
+	CHECK(fabsf(codec.rpza_threshold_prev_frame - .17f) < .0001f);
+	obs_data_release(codec_settings);
 	retro_effects_filter_data_t data = {0};
 	blur_create(&data);
 	CHECK(data.blur_data->gaussian_effect != NULL);
