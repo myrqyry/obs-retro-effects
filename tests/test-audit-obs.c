@@ -2,6 +2,7 @@
 #include <util/bmem.h>
 #include <graphics/graphics.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -87,6 +88,28 @@ static void glitch_test(bool zero, bool wrap)
 		CHECK(state.grid_next_update < 10 && state.rgb_drift_next_update < 10);
 		CHECK(state.horiz_grid.num == 17 && state.vert_grid.num == 13 && state.rgb_drift_grid.num == 13);
 	}
+	// Invalid saved values must not poison future update deadlines.
+	obs_data_set_double(settings, "digital_glitch_min_block_interval", NAN);
+	obs_data_set_double(settings, "digital_glitch_max_block_interval", INFINITY);
+	obs_data_set_double(settings, "digital_glitch_min_rgb_interval", 9000.0);
+	obs_data_set_double(settings, "digital_glitch_max_rgb_interval", -1.0);
+	digital_glitch_filter_update(&data, settings);
+	CHECK(fabsf(state.block_interval.x - .1f) < .0001f);
+	CHECK(fabsf(state.block_interval.y - .3f) < .0001f);
+	CHECK(state.rgb_drift_interval.x == 0.f && state.rgb_drift_interval.y == 4.f);
+	state.grid_next_update = NAN;
+	state.rgb_drift_next_update = INFINITY;
+	obs_data_set_double(settings, "digital_glitch_min_block_interval", 0);
+	obs_data_set_double(settings, "digital_glitch_max_block_interval", 0);
+	obs_data_set_double(settings, "digital_glitch_min_rgb_interval", 0);
+	obs_data_set_double(settings, "digital_glitch_max_rgb_interval", 0);
+	digital_glitch_filter_update(&data, settings);
+	digital_glitch_filter_video_tick(&data, .016f);
+	CHECK(state.grid_next_update == state.local_time && state.rgb_drift_next_update == state.local_time);
+	const float now = state.local_time;
+	digital_glitch_filter_video_tick(&data, NAN);
+	digital_glitch_filter_video_tick(&data, -1.f);
+	CHECK(state.local_time == now);
 	obs_enter_graphics();
 	if (state.horiz_grid_texture)
 		gs_texture_destroy(state.horiz_grid_texture);

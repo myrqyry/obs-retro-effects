@@ -411,6 +411,37 @@ int main(int argc, char **argv)
     printf("DIGITAL_GLITCH_LIFECYCLE=%d DEFAULTS=%d CHANGED=%zu OPAQUE=%zu\n",
            int(glitch_ok), int(glitch_defaults), changed_pixels, opaque_pixels);
     passed &= glitch_ok;
+    // The existing filter-switch contract clears old effect-specific settings.
+    glitch_values = obs_source_get_settings(glitch);
+    obs_data_set_int(glitch_values, "filter_type", 13);
+    obs_source_update(glitch, glitch_values);
+    obs_data_release(glitch_values);
+    settle();
+    glitch_values = obs_source_get_settings(glitch);
+    obs_data_set_int(glitch_values, "filter_type", 14);
+    obs_source_update(glitch, glitch_values);
+    obs_data_release(glitch_values);
+    settle();
+    glitch_values = obs_source_get_settings(glitch);
+    const char *all_glitch_keys[] = {
+        "digital_glitch_amount", "digital_glitch_max_disp",
+        "digital_glitch_min_block_width", "digital_glitch_max_block_width",
+        "digital_glitch_min_block_height", "digital_glitch_max_block_height",
+        "digital_glitch_min_block_interval", "digital_glitch_max_block_interval",
+        "digital_glitch_max_rgb_drift", "digital_glitch_min_rgb_height",
+        "digital_glitch_max_rgb_height", "digital_glitch_min_rgb_interval",
+        "digital_glitch_max_rgb_interval"
+    };
+    bool reset_ok = true;
+    for (auto key : all_glitch_keys)
+        reset_ok &= !obs_data_has_user_value(glitch_values, key);
+    reset_ok &= obs_data_get_double(glitch_values, "digital_glitch_min_block_interval") == .1 &&
+                obs_data_get_double(glitch_values, "digital_glitch_max_block_interval") == .3 &&
+                obs_data_get_double(glitch_values, "digital_glitch_max_rgb_drift") == 50.0;
+    obs_data_release(glitch_values);
+    reset_ok &= render_pixels(input, glitch_frame) && glitch_frame.size() == pattern.size();
+    printf("DIGITAL_GLITCH_SWITCH_RESET=%d\n", int(reset_ok));
+    passed &= reset_ok;
     obs_set_output_source(0, nullptr);
     obs_source_filter_remove(input, glitch);
     obs_source_release(glitch);

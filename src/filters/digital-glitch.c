@@ -1,5 +1,6 @@
 #include "digital-glitch.h"
 #include "../obs-utils.h"
+#include <math.h>
 
 void digital_glitch_create(retro_effects_filter_data_t *filter)
 {
@@ -53,6 +54,9 @@ void digital_glitch_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_unset_user_value(settings, "digital_glitch_max_block_width");
 	obs_data_unset_user_value(settings, "digital_glitch_min_block_height");
 	obs_data_unset_user_value(settings, "digital_glitch_max_block_height");
+	obs_data_unset_user_value(settings, "digital_glitch_min_block_interval");
+	obs_data_unset_user_value(settings, "digital_glitch_max_block_interval");
+	obs_data_unset_user_value(settings, "digital_glitch_max_rgb_drift");
 	obs_data_unset_user_value(settings, "digital_glitch_min_rgb_height");
 	obs_data_unset_user_value(settings, "digital_glitch_max_rgb_height");
 	obs_data_unset_user_value(settings, "digital_glitch_min_rgb_interval");
@@ -75,6 +79,29 @@ static void normalize_bands(uint32_t *minimum, uint32_t *maximum)
 	}
 }
 
+static float clamp_interval(double value, float fallback)
+{
+	if (!isfinite(value))
+		return fallback;
+	return value < 0.0 ? 0.0f : value > 4.0 ? 4.0f : (float)value;
+}
+
+static void update_interval(struct vec2 *interval, float *deadline, double minimum, double maximum,
+			    float default_minimum, float default_maximum)
+{
+	float lo = clamp_interval(minimum, default_minimum);
+	float hi = clamp_interval(maximum, default_maximum);
+	if (lo > hi) {
+		float swap = lo;
+		lo = hi;
+		hi = swap;
+	}
+	if (interval->x != lo || interval->y != hi || !isfinite(*deadline))
+		*deadline = 0.0f;
+	interval->x = lo;
+	interval->y = hi;
+}
+
 void digital_glitch_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 {
 	digital_glitch_filter_data_t *filter = data->active_filter_data;
@@ -85,14 +112,16 @@ void digital_glitch_filter_update(retro_effects_filter_data_t *data, obs_data_t 
 	filter->max_block_width = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_block_width"));
 	filter->min_block_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_min_block_height"));
 	filter->max_block_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_block_height"));
-	filter->block_interval.x = (float)obs_data_get_double(settings, "digital_glitch_min_block_interval");
-	filter->block_interval.y = (float)obs_data_get_double(settings, "digital_glitch_max_block_interval");
+	update_interval(&filter->block_interval, &filter->grid_next_update,
+			obs_data_get_double(settings, "digital_glitch_min_block_interval"),
+			obs_data_get_double(settings, "digital_glitch_max_block_interval"), .1f, .3f);
 
 	filter->max_rgb_drift = (float)obs_data_get_double(settings, "digital_glitch_max_rgb_drift");
 	filter->min_rgb_drift_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_min_rgb_height"));
 	filter->max_rgb_drift_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_rgb_height"));
-	filter->rgb_drift_interval.x = (float)obs_data_get_double(settings, "digital_glitch_min_rgb_interval");
-	filter->rgb_drift_interval.y = (float)obs_data_get_double(settings, "digital_glitch_max_rgb_interval");
+	update_interval(&filter->rgb_drift_interval, &filter->rgb_drift_next_update,
+			obs_data_get_double(settings, "digital_glitch_min_rgb_interval"),
+			obs_data_get_double(settings, "digital_glitch_max_rgb_interval"), .1f, .5f);
 
 	normalize_bands(&filter->min_block_width, &filter->max_block_width);
 	normalize_bands(&filter->min_block_height, &filter->max_block_height);
@@ -303,8 +332,10 @@ static void fill_bands(fdDarray *grid, uint32_t minimum, uint32_t maximum)
 void digital_glitch_filter_video_tick(retro_effects_filter_data_t *data, float seconds)
 {
 	digital_glitch_filter_data_t *filter = data->active_filter_data;
+	if (!isfinite(seconds) || seconds < 0.0f)
+		return;
 	filter->local_time += seconds;
-	if (filter->local_time > 80000.0f) {
+	if (!isfinite(filter->local_time) || filter->local_time > 80000.0f) {
 		filter->local_time = 0.0f;
 		filter->grid_next_update = 0.0f;
 		filter->rgb_drift_next_update = 0.0f;

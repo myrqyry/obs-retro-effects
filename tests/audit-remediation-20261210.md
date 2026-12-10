@@ -48,3 +48,20 @@ AddressSanitizer and UndefinedBehaviorSanitizer. Leak detection was
 disabled for this run; libobs and the graphics driver were not
 instrumented. This is targeted Linux coverage, not full-module sanitizer
 or cross-platform qualification. Temporary sanitizer artifacts removed.
+
+## Timing and reset follow-up
+
+Two additional regressions were reproduced against a5fb75a:
+the effect-switch lifecycle retained the block minimum/maximum intervals
+and RGB maximum drift as user overrides, and malformed numeric intervals
+could create non-finite update deadlines. All thirteen Digital Glitch
+settings now follow the existing clear-on-switch contract. Finite timing
+values are clamped to the UI range (0–4 seconds), reversed bounds are
+ordered, and non-finite values use the existing defaults. Changed timing
+settings invalidate the old deadline; invalid frame deltas are ignored.
+The real OBS switch-away-and-back test checks the cleared overrides,
+restored defaults and continued rendering. Targeted ASan/UBSan rerun:
+5/5, with the same instrumentation limits noted above.
+
+Full suites after timing/reset changes: codec-enabled 30/30,
+codec-disabled 18/18. Both module variants rebuilt successfully.
