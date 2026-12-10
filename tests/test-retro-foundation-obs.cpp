@@ -348,9 +348,72 @@ int main(int argc, char **argv)
     bool cpu_unaffected = cpu_renders && cpu_original == cpu_with_palette;
     printf("DITHER_CPU_UNAFFECTED_BY_PALETTE=%d\n", int(cpu_unaffected));
     passed &= cpu_unaffected;
-    obs_set_output_source(0, nullptr);
     obs_source_filter_remove(input, filter);
     obs_source_release(filter);
+
+    // Exercise the loaded plugin, not just the separately linked audit helpers.
+    auto *glitch_settings = obs_data_create();
+    obs_data_set_int(glitch_settings, "filter_type", 14);
+    auto *glitch = obs_source_create("obs_retro_effects_filter", "retro-glitch-lifecycle", glitch_settings, nullptr);
+    obs_data_release(glitch_settings);
+    if (!glitch) return 8;
+    obs_source_filter_add(input, glitch);
+    set_video_color(45, 125, 215);
+    settle();
+    auto *glitch_values = obs_source_get_settings(glitch);
+    bool glitch_defaults = obs_data_get_int(glitch_values, "digital_glitch_min_rgb_height") == 30 &&
+                           obs_data_get_int(glitch_values, "digital_glitch_max_rgb_height") == 200;
+    std::vector<uint8_t> glitch_frame;
+    bool glitch_ok = glitch_defaults && render_pixels(input, glitch_frame) && pixel_is(glitch_frame, 0x2d7dd7);
+    const char *band_keys[] = {
+        "digital_glitch_min_block_width", "digital_glitch_max_block_width",
+        "digital_glitch_min_block_height", "digital_glitch_max_block_height",
+        "digital_glitch_min_rgb_height", "digital_glitch_max_rgb_height"
+    };
+    for (auto key : band_keys) obs_data_set_int(glitch_values, key, 0);
+    obs_data_set_double(glitch_values, "digital_glitch_min_block_interval", 0);
+    obs_data_set_double(glitch_values, "digital_glitch_max_block_interval", 0);
+    obs_data_set_double(glitch_values, "digital_glitch_min_rgb_interval", 0);
+    obs_data_set_double(glitch_values, "digital_glitch_max_rgb_interval", 0);
+    obs_source_update(glitch, glitch_values);
+    settle();
+    std::vector<uint8_t> pattern(W * H * 4, 255);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            size_t i = (y * W + x) * 4;
+            pattern[i] = uint8_t(x * 255 / (W - 1));
+            pattern[i + 1] = uint8_t((x / 8 % 2) * 255);
+            pattern[i + 2] = uint8_t(y * 255 / (H - 1));
+        }
+    obs_enter_graphics();
+    gs_texture_set_image(test_video_input->texture, pattern.data(), W * 4, false);
+    obs_leave_graphics();
+    obs_data_set_double(glitch_values, "digital_glitch_amount", 100);
+    obs_data_set_double(glitch_values, "digital_glitch_max_disp", 60);
+    obs_data_set_double(glitch_values, "digital_glitch_max_rgb_drift", 25);
+    obs_source_update(glitch, glitch_values);
+    settle();
+    size_t changed_pixels = 0, opaque_pixels = 0;
+    bool zero_renders = render_pixels(input, glitch_frame);
+    if (zero_renders)
+        for (size_t i = 0; i < pattern.size(); i += 4) {
+            changed_pixels += abs(int(glitch_frame[i]) - int(pattern[i])) > 5 ||
+                              abs(int(glitch_frame[i + 1]) - int(pattern[i + 1])) > 5;
+            opaque_pixels += glitch_frame[i + 3] >= 250;
+        }
+    glitch_ok &= zero_renders && changed_pixels > 1000 && opaque_pixels > W * H * 9 / 10;
+    // Reversed ranges are also accepted during an active filter update.
+    for (size_t i = 0; i < 6; ++i) obs_data_set_int(glitch_values, band_keys[i], i % 2 ? 5 : 60);
+    obs_source_update(glitch, glitch_values);
+    obs_data_release(glitch_values);
+    settle();
+    glitch_ok &= render_pixels(input, glitch_frame) && glitch_frame.size() == pattern.size();
+    printf("DIGITAL_GLITCH_LIFECYCLE=%d DEFAULTS=%d CHANGED=%zu OPAQUE=%zu\n",
+           int(glitch_ok), int(glitch_defaults), changed_pixels, opaque_pixels);
+    passed &= glitch_ok;
+    obs_set_output_source(0, nullptr);
+    obs_source_filter_remove(input, glitch);
+    obs_source_release(glitch);
     obs_source_release(palette);
     obs_source_release(input);
     obs_shutdown();

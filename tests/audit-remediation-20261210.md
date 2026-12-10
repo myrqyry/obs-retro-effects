@@ -30,3 +30,21 @@ and the five focused tests passed again after changed-line formatting.
 clang-format 18 changed-line and new-test checks passed; the prescribed
 clang-format 19.1.1 and gersemi were unavailable. Windows/macOS runtime,
 D3D11 and sanitizer qualification were not performed. No install or push.
+
+## Follow-up qualification
+
+The loaded plugin now has an integration regression in the foundation
+OBS render test: create Digital Glitch with fresh defaults, update all
+six band sizes to zero while attached to an active source, verify the
+effect changes a patterned image while preserving opacity, then update
+to reversed ranges and verify rendering continues. Both build variants
+passed. The codec-enabled run reported 17,592 changed pixels and all
+19,200 pixels opaque. This exercises the actual module, rather than
+only the separately linked test helpers.
+
+All five focused audit cases also passed when the directly linked
+production source files and audit executable were built with Clang 18
+AddressSanitizer and UndefinedBehaviorSanitizer. Leak detection was
+disabled for this run; libobs and the graphics driver were not
+instrumented. This is targeted Linux coverage, not full-module sanitizer
+or cross-platform qualification. Temporary sanitizer artifacts removed.
