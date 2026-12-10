@@ -239,11 +239,11 @@ static void scan_lines_load_effect(scan_lines_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	filter->effect_scan_lines =
-		gs_effect_create(shader_dstr.array, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);

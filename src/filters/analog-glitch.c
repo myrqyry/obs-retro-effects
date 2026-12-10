@@ -310,7 +310,7 @@ static void analog_glitch_load_effect(analog_glitch_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	//dstr_cat(&shader_dstr, shader_text);
 
@@ -319,7 +319,8 @@ static void analog_glitch_load_effect(analog_glitch_filter_data_t *filter)
 	if (device_type == GS_DEVICE_OPENGL) {
 		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
-	filter->effect_analog_glitch = gs_effect_create(shader_dstr.array, NULL, &errors);
+	filter->effect_analog_glitch =
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);

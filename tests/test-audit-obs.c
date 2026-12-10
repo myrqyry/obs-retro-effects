@@ -1,0 +1,211 @@
+#include <obs-module.h>
+#include <util/bmem.h>
+#include <graphics/graphics.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "../src/filters/digital-glitch.h"
+#include "../src/blur/blur.h"
+
+static obs_module_t *module;
+obs_module_t *obs_current_module(void)
+{
+	return module;
+}
+const char *obs_module_text(const char *text)
+{
+	return text;
+}
+
+void codec_bilinear_downscale(gs_texrender_t *, gs_texrender_t *, int, int, int, int);
+void codec_area_upscale(gs_texrender_t *, gs_texrender_t *, int, int, int, int);
+
+static int blend_balance;
+void __real_gs_blend_state_push(void);
+void __real_gs_blend_state_pop(void);
+void __wrap_gs_blend_state_push(void)
+{
+	++blend_balance;
+	__real_gs_blend_state_push();
+}
+void __wrap_gs_blend_state_pop(void)
+{
+	--blend_balance;
+	__real_gs_blend_state_pop();
+}
+
+static int failures;
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#x); ++failures; } } while(0)
+
+static void glitch_test(bool zero, bool wrap)
+{
+	base_filter_data_t base = {.width = 64, .height = 48};
+	digital_glitch_filter_data_t state = {0};
+	retro_effects_filter_data_t data = {.base = &base, .active_filter_data = &state};
+	obs_data_t *settings = obs_data_create();
+	digital_glitch_filter_defaults(settings);
+	CHECK(obs_data_get_int(settings, "digital_glitch_min_rgb_height") == 30);
+	CHECK(obs_data_get_int(settings, "digital_glitch_max_rgb_height") == 200);
+	obs_data_item_t *item = obs_data_item_byname(settings, "digital_glitch_min_rgb_height");
+	CHECK(obs_data_item_numtype(item) == OBS_DATA_NUM_INT);
+	obs_data_item_release(&item);
+	obs_properties_t *props = obs_properties_create();
+	digital_glitch_filter_properties(&data, props);
+	const char *keys[] = {"digital_glitch_min_block_width",  "digital_glitch_max_block_width",
+			      "digital_glitch_min_block_height", "digital_glitch_max_block_height",
+			      "digital_glitch_min_rgb_height",   "digital_glitch_max_rgb_height"};
+	for (size_t i = 0; i < 6; i++) {
+		obs_property_t *p = obs_properties_get(props, keys[i]);
+		CHECK(p && obs_property_int_min(p) == 1 && obs_property_int_suffix(p) &&
+		      !strcmp(obs_property_int_suffix(p), "px"));
+		if (zero)
+			obs_data_set_int(settings, keys[i], 0);
+	}
+	obs_properties_destroy(props);
+	if (!zero && !wrap) {
+		obs_data_set_int(settings, keys[0], 200);
+		obs_data_set_int(settings, keys[1], 50);
+		obs_data_set_int(settings, keys[2], -1);
+		obs_data_set_int(settings, keys[3], 5000);
+	}
+	digital_glitch_filter_update(&data, settings);
+	if (!wrap) {
+		CHECK(state.min_block_width == (zero ? 1 : 50) && state.max_block_width == (zero ? 1 : 200));
+		CHECK(state.min_block_height == 1 && state.max_block_height == (zero ? 1 : 4000));
+	}
+	if (zero || wrap || !failures) {
+		digital_glitch_filter_video_tick(&data, .016f);
+		CHECK(state.horiz_grid.num == 64 && state.vert_grid.num == 48 && state.rgb_drift_grid.num == 48);
+		base.width = 17;
+		base.height = 13;
+		state.local_time = 80000;
+		state.grid_next_update = 80001;
+		state.rgb_drift_next_update = 80001;
+		digital_glitch_filter_video_tick(&data, 1.f);
+		digital_glitch_filter_video_tick(&data, .016f);
+		CHECK(state.grid_next_update < 10 && state.rgb_drift_next_update < 10);
+		CHECK(state.horiz_grid.num == 17 && state.vert_grid.num == 13 && state.rgb_drift_grid.num == 13);
+	}
+	obs_enter_graphics();
+	if (state.horiz_grid_texture)
+		gs_texture_destroy(state.horiz_grid_texture);
+	if (state.vert_grid_texture)
+		gs_texture_destroy(state.vert_grid_texture);
+	if (state.rgb_drift_texture)
+		gs_texture_destroy(state.rgb_drift_texture);
+	obs_leave_graphics();
+	da_free(state.horiz_grid);
+	da_free(state.vert_grid);
+	da_free(state.rgb_drift_grid);
+	obs_data_release(settings);
+}
+static void graphics_test(void)
+{
+	obs_enter_graphics();
+	gs_texrender_t *src = gs_texrender_create(GS_RGBA, GS_ZS_NONE), *dst = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	codec_bilinear_downscale(src, dst, 64, 64, 32, 32);
+	CHECK(blend_balance == 0);
+	while (blend_balance > 0)
+		__wrap_gs_blend_state_pop();
+	codec_area_upscale(src, dst, 32, 32, 64, 64);
+	CHECK(blend_balance == 0);
+	while (blend_balance > 0)
+		__wrap_gs_blend_state_pop();
+	gs_texrender_destroy(src);
+	gs_texrender_destroy(dst);
+	retro_effects_filter_data_t data = {0};
+	blur_create(&data);
+	CHECK(data.blur_data->gaussian_effect != NULL);
+	set_gaussian_radius(4.f, data.blur_data);
+	uint8_t pixels[64 * 64 * 4] = {0};
+	for (size_t i = 0; i < 64 * 64; i++)
+		pixels[i * 4 + 3] = 255;
+	pixels[(32 * 64 + 32) * 4] = 255;
+	const uint8_t *ptr = pixels;
+	gs_texture_t *texture = gs_texture_create(64, 64, GS_RGBA, 1, &ptr, 0);
+	gaussian_area_blur(texture, data.blur_data);
+	gs_stagesurf_t *stage = gs_stagesurface_create(64, 64, GS_RGBA);
+	gs_stage_texture(stage, gs_texrender_get_texture(data.blur_data->blur_output));
+	uint8_t *mapped = NULL;
+	uint32_t pitch = 0;
+	CHECK(gs_stagesurface_map(stage, &mapped, &pitch));
+	if (mapped) {
+		unsigned h = mapped[32 * pitch + 34 * 4], v = mapped[34 * pitch + 32 * 4],
+			 diag = mapped[34 * pitch + 34 * 4];
+		printf("BLUR_AXIS h=%u v=%u diagonal=%u\n", h, v, diag);
+		CHECK(h > 0 && v > 0 && diag > 0 && abs((int)h - (int)v) <= 2);
+		gs_stagesurface_unmap(stage);
+	}
+	gs_stagesurface_destroy(stage);
+	gs_texture_destroy(texture);
+	blur_destroy(&data);
+	obs_leave_graphics();
+}
+static void shader_test(void)
+{
+	char tmp[] = "/tmp/retro-shader-test-XXXXXX";
+	char cwd[4096];
+	CHECK(getcwd(cwd, sizeof cwd) != NULL);
+	CHECK(mkdtemp(tmp) != NULL);
+	CHECK(chdir(tmp) == 0);
+	FILE *f = fopen("child.effect", "w");
+	fputs("child-token\n", f);
+	fclose(f);
+	f = fopen("parent.effect", "w");
+	fputs("before\n  #include \"child.effect\"\nafter\n", f);
+	fclose(f);
+	char *out = load_shader_from_file("parent.effect");
+	CHECK(out && strstr(out, "child-token") && strstr(out, "before") && strstr(out, "after"));
+	bfree(out);
+	f = fopen("parent.effect", "w");
+	fputs("#include \"missing.effect\"\n", f);
+	fclose(f);
+	out = load_shader_from_file("parent.effect");
+	CHECK(out == NULL);
+	bfree(out);
+	f = fopen("parent.effect", "w");
+	fputs("#include \"child.effect\n", f);
+	fclose(f);
+	out = load_shader_from_file("parent.effect");
+	CHECK(out == NULL);
+	bfree(out);
+	unlink("child.effect");
+	unlink("parent.effect");
+	CHECK(chdir(cwd) == 0);
+	rmdir(tmp);
+}
+int main(int argc, char **argv)
+{
+	if (argc != 4)
+		return 2;
+	setbuf(stdout, NULL);
+	if (!obs_startup("en-US", NULL, NULL))
+		return 3;
+	struct obs_video_info info = {.graphics_module = "libobs-opengl",
+				      .fps_num = 30,
+				      .fps_den = 1,
+				      .base_width = 64,
+				      .base_height = 64,
+				      .output_width = 64,
+				      .output_height = 64,
+				      .output_format = VIDEO_FORMAT_RGBA,
+				      .scale_type = OBS_SCALE_DISABLE};
+	if (obs_reset_video(&info) != OBS_VIDEO_SUCCESS)
+		return 4;
+	if (obs_open_module(&module, argv[1], argv[2]) != MODULE_SUCCESS)
+		return 5;
+	if (!strcmp(argv[3], "glitch"))
+		glitch_test(false, false);
+	if (!strcmp(argv[3], "zero"))
+		glitch_test(true, false);
+	if (!strcmp(argv[3], "wrap"))
+		glitch_test(false, true);
+	if (!strcmp(argv[3], "graphics"))
+		graphics_test();
+	if (!strcmp(argv[3], "shader"))
+		shader_test();
+	obs_shutdown();
+	printf("audit %s failures=%d\n", argv[3], failures);
+	return failures ? 1 : 0;
+}

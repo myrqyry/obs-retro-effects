@@ -175,7 +175,7 @@ static void load_interlace_effect(interlace_filter_data_t *filter)
 	dstr_free(&filename);
 
 	obs_enter_graphics();
-	filter->effect_interlace = gs_effect_create(shader_text, NULL, &errors);
+	filter->effect_interlace = (shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	bfree(shader_text);

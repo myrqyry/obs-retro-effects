@@ -294,11 +294,11 @@ static void cathode_boot_load_effect(cathode_boot_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	filter->effect_cathode_boot =
-		gs_effect_create(shader_dstr.array, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);

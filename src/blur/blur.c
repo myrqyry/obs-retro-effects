@@ -145,7 +145,7 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
 			 100.0f);
 		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, width, height);
+			gs_draw_sprite(texture2, 0, width, height);
 		gs_texrender_end(data->blur_output);
 	}
 

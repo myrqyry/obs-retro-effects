@@ -253,7 +253,7 @@ chromatic_aberration_load_effect(chromatic_aberration_filter_data_t *filter)
 
 	obs_enter_graphics();
 	filter->effect_chromatic_aberration =
-		gs_effect_create(shader_text, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	bfree(shader_text);

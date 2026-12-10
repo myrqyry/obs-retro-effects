@@ -106,6 +106,27 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_program(XVFB_RUN xvfb-run)
   file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/h263-test-home")
   if(XVFB_RUN)
+    add_executable(
+      test_audit_obs
+      tests/test-audit-obs.c
+      src/filters/digital-glitch.c
+      src/filters/codec.c
+      src/blur/blur.c
+      src/blur/gaussian-kernel.c
+      src/obs-utils.c
+    )
+    target_link_libraries(test_audit_obs PRIVATE OBS::libobs m)
+    target_link_options(test_audit_obs PRIVATE -Wl,--wrap=gs_blend_state_push -Wl,--wrap=gs_blend_state_pop)
+    foreach(case glitch zero wrap graphics shader)
+      add_test(
+        NAME audit_${case}_obs
+        COMMAND
+          ${CMAKE_COMMAND} -E env "HOME=${CMAKE_BINARY_DIR}/h263-test-home"
+          "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/h263-test-home" ${XVFB_RUN} -a $<TARGET_FILE:test_audit_obs>
+          $<TARGET_FILE:${PROJECT_NAME}> "${CMAKE_CURRENT_SOURCE_DIR}/data" ${case}
+      )
+      set_tests_properties(audit_${case}_obs PROPERTIES TIMEOUT 10)
+    endforeach()
     add_executable(test_effect_hotkeys tests/test-effect-hotkeys.cpp)
     target_link_libraries(test_effect_hotkeys PRIVATE OBS::libobs)
     add_test(

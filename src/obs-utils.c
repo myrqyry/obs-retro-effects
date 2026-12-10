@@ -68,7 +68,7 @@ gs_effect_t *load_shader_effect(gs_effect_t *effect,
 	char *errors = NULL;
 
 	obs_enter_graphics();
-	effect = gs_effect_create(shader_text, NULL, &errors);
+	effect = (shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	bfree(shader_text);
@@ -86,49 +86,83 @@ gs_effect_t *load_shader_effect(gs_effect_t *effect,
 	return effect;
 }
 
-// Performs loading of shader from file.  Properly includes #include directives.
-char *load_shader_from_file(const char *file_name)
+// Resolve local shader includes relative to the containing file. A depth
+// limit prevents unbounded recursion if the include graph is invalid.
+static char *load_shader_recursive(const char *file_name, unsigned depth)
 {
-	char *file = os_quick_read_utf8_file(file_name);
-	if (file == NULL)
+	if (!file_name || !*file_name || depth >= 32)
 		return NULL;
+	char *file = os_quick_read_utf8_file(file_name);
+	if (!file)
+		return NULL;
+
 	char **lines = strlist_split(file, '\n', true);
-	struct dstr shader_file;
-	dstr_init(&shader_file);
-
-	size_t line_i = 0;
-	while (lines[line_i] != NULL) {
-		char *line = lines[line_i];
-		line_i++;
-		if (strncmp(line, "#include", 8) == 0) {
-			// Open the included file, place contents here.
-			const char *pos = strrchr(file_name, '/');
-			const size_t length = pos - file_name + 1;
-			struct dstr include_path = {0};
-			dstr_ncopy(&include_path, file_name, length);
-			char *start = strchr(line, '"') + 1;
-			char *end = strrchr(line, '"');
-
-			dstr_ncat(&include_path, start, end - start);
-			char *abs_include_path =
-				os_get_abs_path_ptr(include_path.array);
-			char *file_contents =
-				load_shader_from_file(abs_include_path);
-			dstr_cat(&shader_file, file_contents);
-			dstr_cat(&shader_file, "\n");
-			bfree(abs_include_path);
-			bfree(file_contents);
-			dstr_free(&include_path);
-		} else {
-			// else place current line here.
+	struct dstr shader_file = {0};
+	bool valid = lines != NULL;
+	for (size_t i = 0; valid && lines[i]; ++i) {
+		const char *line = lines[i];
+		const char *directive = line + strspn(line, " \t\r");
+		if (strncmp(directive, "#include", 8) != 0 || (directive[8] && !strchr(" \t\r\"", directive[8]))) {
 			dstr_cat(&shader_file, line);
 			dstr_cat(&shader_file, "\n");
+			continue;
 		}
-	}
+		const char *start = directive + 8;
+		start += strspn(start, " \t");
+		if (*start != '"') {
+			valid = false;
+			break;
+		}
+		++start;
+		const char *end = strchr(start, '"');
+		if (!end || end == start) {
+			valid = false;
+			break;
+		}
+		const char *tail = end + 1;
+		tail += strspn(tail, " \t\r");
+		if (*tail && strncmp(tail, "//", 2) != 0) {
+			valid = false;
+			break;
+		}
 
+		const char *slash = strrchr(file_name, '/');
+#ifdef _WIN32
+		const char *backslash = strrchr(file_name, '\\');
+		if (backslash && (!slash || backslash > slash))
+			slash = backslash;
+#endif
+		struct dstr path = {0};
+		if (slash)
+			dstr_ncopy(&path, file_name, (size_t)(slash - file_name + 1));
+		dstr_ncat(&path, start, (size_t)(end - start));
+		char *included = load_shader_recursive(path.array, depth + 1);
+		if (included) {
+			dstr_cat(&shader_file, included);
+			dstr_cat(&shader_file, "\n");
+			bfree(included);
+		} else {
+			valid = false;
+		}
+		dstr_free(&path);
+	}
 	bfree(file);
-	strlist_free(lines);
-	return shader_file.array;
+	if (lines)
+		strlist_free(lines);
+	if (!valid) {
+		dstr_free(&shader_file);
+		return NULL;
+	}
+	return shader_file.array ? shader_file.array : bstrdup("");
+}
+
+char *load_shader_from_file(const char *file_name)
+{
+	char *text = load_shader_recursive(file_name, 0);
+	if (!text)
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to expand shader includes: %s",
+		     file_name ? file_name : "(null)");
+	return text;
 }
 
 void setting_visibility(const char *prop_name, bool visible,

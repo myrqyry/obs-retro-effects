@@ -475,7 +475,7 @@ static void ntsc_load_effect_encode(ntsc_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	int device_type = gs_get_device_type();
@@ -483,7 +483,7 @@ static void ntsc_load_effect_encode(ntsc_filter_data_t *filter)
 		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_ntsc_encode =
-		gs_effect_create(shader_dstr.array, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);
@@ -539,7 +539,7 @@ static void ntsc_load_effect_decode(ntsc_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	int device_type = gs_get_device_type();
@@ -547,7 +547,7 @@ static void ntsc_load_effect_decode(ntsc_filter_data_t *filter)
 		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_ntsc_decode =
-		gs_effect_create(shader_dstr.array, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);

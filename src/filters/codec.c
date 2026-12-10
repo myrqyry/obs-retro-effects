@@ -520,18 +520,17 @@ void codec_filter_properties(retro_effects_filter_data_t *data, obs_properties_t
 void codec_bilinear_downscale(gs_texrender_t *src, gs_texrender_t *dest, int srcWidth, int srcHeight, int destWidth,
 			      int destHeight)
 {
-	UNUSED_PARAMETER(srcWidth);
-	UNUSED_PARAMETER(srcHeight);
+	gs_texture_t *src_tex = src ? gs_texrender_get_texture(src) : NULL;
+	if (!src_tex || !dest || srcWidth <= 0 || srcHeight <= 0 || destWidth <= 0 || destHeight <= 0) {
+		return;
+	}
+
+	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+	if (!effect)
+		return;
 
 	set_render_parameters();
 	set_blending_parameters();
-
-	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-
-	gs_texture_t *src_tex = gs_texrender_get_texture(src);
-	if (!src_tex) {
-		return;
-	}
 
 	// Set upscale params
 	{
@@ -559,15 +558,17 @@ void codec_bilinear_downscale(gs_texrender_t *src, gs_texrender_t *dest, int src
 void codec_area_upscale(gs_texrender_t *src, gs_texrender_t *dest, int srcWidth, int srcHeight, int destWidth,
 			int destHeight)
 {
-	set_render_parameters();
-	set_blending_parameters();
-
-	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_AREA);
-
-	gs_texture_t *src_tex = gs_texrender_get_texture(src);
-	if (!src_tex) {
+	gs_texture_t *src_tex = src ? gs_texrender_get_texture(src) : NULL;
+	if (!src_tex || !dest || srcWidth <= 0 || srcHeight <= 0 || destWidth <= 0 || destHeight <= 0) {
 		return;
 	}
+
+	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_AREA);
+	if (!effect)
+		return;
+
+	set_render_parameters();
+	set_blending_parameters();
 
 	// Set upscale params
 	{
@@ -800,14 +801,15 @@ static void codec_load_effect(codec_filter_data_t *filter)
 	char *errors = NULL;
 	dstr_free(&filename);
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	int device_type = gs_get_device_type();
 	if (device_type == GS_DEVICE_OPENGL) {
 		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
-	filter->effect_codec = gs_effect_create(shader_dstr.array, NULL, &errors);
+	filter->effect_codec =
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 	dstr_free(&shader_dstr);
 	bfree(shader_text);

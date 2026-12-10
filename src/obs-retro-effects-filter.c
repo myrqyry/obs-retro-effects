@@ -344,7 +344,7 @@ static void load_output_effect(retro_effects_filter_data_t *filter)
 
 	obs_enter_graphics();
 	filter->base->output_effect =
-		gs_effect_create(shader_text, NULL, &errors);
+		(shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	bfree(shader_text);

@@ -60,24 +60,43 @@ void digital_glitch_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_release(settings);
 }
 
+/* Normalize saved settings before narrowing signed OBS values. */
+static uint32_t clamp_band_size(long long size)
+{
+	return size < 1 ? 1u : size > 4000 ? 4000u : (uint32_t)size;
+}
+
+static void normalize_bands(uint32_t *minimum, uint32_t *maximum)
+{
+	if (*minimum > *maximum) {
+		uint32_t swap = *minimum;
+		*minimum = *maximum;
+		*maximum = swap;
+	}
+}
+
 void digital_glitch_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 {
 	digital_glitch_filter_data_t *filter = data->active_filter_data;
 
 	filter->amount = (float)obs_data_get_double(settings, "digital_glitch_amount") / 100.0f;
 	filter->max_disp = (float)obs_data_get_double(settings, "digital_glitch_max_disp");
-	filter->min_block_width = (uint32_t)obs_data_get_int(settings, "digital_glitch_min_block_width");
-	filter->max_block_width = (uint32_t)obs_data_get_int(settings, "digital_glitch_max_block_width");
-	filter->min_block_height = (uint32_t)obs_data_get_int(settings, "digital_glitch_min_block_height");
-	filter->max_block_height = (uint32_t)obs_data_get_int(settings, "digital_glitch_max_block_height");
+	filter->min_block_width = clamp_band_size(obs_data_get_int(settings, "digital_glitch_min_block_width"));
+	filter->max_block_width = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_block_width"));
+	filter->min_block_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_min_block_height"));
+	filter->max_block_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_block_height"));
 	filter->block_interval.x = (float)obs_data_get_double(settings, "digital_glitch_min_block_interval");
 	filter->block_interval.y = (float)obs_data_get_double(settings, "digital_glitch_max_block_interval");
 
 	filter->max_rgb_drift = (float)obs_data_get_double(settings, "digital_glitch_max_rgb_drift");
-	filter->min_rgb_drift_height = (uint32_t)obs_data_get_int(settings, "digital_glitch_min_rgb_height");
-	filter->max_rgb_drift_height = (uint32_t)obs_data_get_int(settings, "digital_glitch_max_rgb_height");
+	filter->min_rgb_drift_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_min_rgb_height"));
+	filter->max_rgb_drift_height = clamp_band_size(obs_data_get_int(settings, "digital_glitch_max_rgb_height"));
 	filter->rgb_drift_interval.x = (float)obs_data_get_double(settings, "digital_glitch_min_rgb_interval");
 	filter->rgb_drift_interval.y = (float)obs_data_get_double(settings, "digital_glitch_max_rgb_interval");
+
+	normalize_bands(&filter->min_block_width, &filter->max_block_width);
+	normalize_bands(&filter->min_block_height, &filter->max_block_height);
+	normalize_bands(&filter->min_rgb_drift_height, &filter->max_rgb_drift_height);
 
 	if (filter->reload_effect) {
 		filter->reload_effect = false;
@@ -96,8 +115,8 @@ void digital_glitch_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_double(settings, "digital_glitch_min_block_interval", 0.1);
 	obs_data_set_default_double(settings, "digital_glitch_max_block_interval", 0.3);
 	obs_data_set_default_double(settings, "digital_glitch_max_rgb_drift", 50.0);
-	obs_data_set_default_double(settings, "digital_glitch_min_rgb_height", 30.0);
-	obs_data_set_default_double(settings, "digital_glitch_max_rgb_height", 200.0);
+	obs_data_set_default_int(settings, "digital_glitch_min_rgb_height", 30);
+	obs_data_set_default_int(settings, "digital_glitch_max_rgb_height", 200);
 	obs_data_set_default_double(settings, "digital_glitch_min_rgb_interval", 0.1);
 	obs_data_set_default_double(settings, "digital_glitch_max_rgb_interval", 0.5);
 }
@@ -117,20 +136,20 @@ void digital_glitch_filter_properties(retro_effects_filter_data_t *data, obs_pro
 	obs_property_float_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(displacement_group, "digital_glitch_min_block_width",
-					  obs_module_text("RetroEffects.DigitalGlitch.MinBlockWidth"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MinBlockWidth"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(displacement_group, "digital_glitch_max_block_width",
-					  obs_module_text("RetroEffects.DigitalGlitch.MaxBlockWidth"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MaxBlockWidth"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(displacement_group, "digital_glitch_min_block_height",
-					  obs_module_text("RetroEffects.DigitalGlitch.MinBlockHeight"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MinBlockHeight"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(displacement_group, "digital_glitch_max_block_height",
-					  obs_module_text("RetroEffects.DigitalGlitch.MaxBlockHeight"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MaxBlockHeight"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_float_slider(displacement_group, "digital_glitch_min_block_interval",
 					    obs_module_text("RetroEffects.DigitalGlitch.MinBlockInterval"), 0.0, 4.0,
@@ -154,12 +173,12 @@ void digital_glitch_filter_properties(retro_effects_filter_data_t *data, obs_pro
 	obs_property_float_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(rgb_drift_group, "digital_glitch_min_rgb_height",
-					  obs_module_text("RetroEffects.DigitalGlitch.MinRGBHeight"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MinRGBHeight"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_int_slider(rgb_drift_group, "digital_glitch_max_rgb_height",
-					  obs_module_text("RetroEffects.DigitalGlitch.MaxRGBHeight"), 0, 4000, 1);
-	obs_property_float_set_suffix(p, "px");
+					  obs_module_text("RetroEffects.DigitalGlitch.MaxRGBHeight"), 1, 4000, 1);
+	obs_property_int_set_suffix(p, "px");
 
 	p = obs_properties_add_float_slider(rgb_drift_group, "digital_glitch_min_rgb_interval",
 					    obs_module_text("RetroEffects.DigitalGlitch.MinRGBInterval"), 0.0, 4.0,
@@ -263,57 +282,45 @@ static void digital_glitch_set_functions(retro_effects_filter_data_t *filter)
 	filter->filter_unset_settings = digital_glitch_unset_settings;
 }
 
+/* Every iteration advances at least one element, even before update(). */
+static void fill_bands(fdDarray *grid, uint32_t minimum, uint32_t maximum)
+{
+	minimum = clamp_band_size(minimum);
+	maximum = clamp_band_size(maximum);
+	normalize_bands(&minimum, &maximum);
+	size_t i = 0;
+	while (i < grid->num) {
+		const float intensity = (float)rand() / (float)RAND_MAX;
+		const double r = (double)rand() / ((double)RAND_MAX + 1.0);
+		const size_t size = minimum + (size_t)(r * (maximum - minimum + 1u));
+		const size_t remaining = grid->num - i;
+		const size_t end = i + (size < remaining ? size : remaining);
+		for (; i < end; ++i)
+			grid->array[i] = intensity;
+	}
+}
+
 void digital_glitch_filter_video_tick(retro_effects_filter_data_t *data, float seconds)
 {
 	digital_glitch_filter_data_t *filter = data->active_filter_data;
 	filter->local_time += seconds;
-	filter->local_time = filter->local_time > 80000.0f ? 0.0f : filter->local_time;
+	if (filter->local_time > 80000.0f) {
+		filter->local_time = 0.0f;
+		filter->grid_next_update = 0.0f;
+		filter->rgb_drift_next_update = 0.0f;
+	}
 
 	if (data->base->width == 0u || data->base->height == 0u) {
 		return;
 	}
-	uint32_t min_h_band_size = filter->min_block_width;
-	uint32_t max_h_band_size = filter->max_block_width;
-	uint32_t min_v_band_size = filter->min_block_height;
-	uint32_t max_v_band_size = filter->max_block_height;
-
-	if (filter->local_time > filter->grid_next_update) {
-		if (filter->horiz_grid.capacity != data->base->width) {
+	if (filter->local_time >= filter->grid_next_update || filter->horiz_grid.num != data->base->width ||
+	    filter->vert_grid.num != data->base->height) {
+		if (filter->horiz_grid.num != data->base->width)
 			da_resize(filter->horiz_grid, data->base->width);
-		}
-		if (filter->vert_grid.capacity != data->base->height) {
+		if (filter->vert_grid.num != data->base->height)
 			da_resize(filter->vert_grid, data->base->height);
-		}
-		// Code to fill in with random "Bands"
-		// Horizontal
-		size_t i = 0;
-		while (i < filter->horiz_grid.capacity) {
-			float intensity = (float)rand() / (float)RAND_MAX;
-			float r = (float)rand() / (float)RAND_MAX;
-			float range = (float)(max_h_band_size - min_h_band_size + 1);
-			uint32_t h_size = (uint32_t)floor(r * range) + min_h_band_size;
-			size_t end = i + h_size;
-			for (; i < end; i++) {
-				if (i == filter->horiz_grid.capacity) {
-					break;
-				}
-				filter->horiz_grid.array[i] = intensity;
-			}
-		}
-		i = 0;
-		while (i < filter->vert_grid.capacity) {
-			float intensity = (float)rand() / (float)RAND_MAX;
-			float r = (float)rand() / (float)RAND_MAX;
-			float range = (float)(max_v_band_size - min_v_band_size + 1);
-			uint32_t v_size = (uint32_t)floor(r * range) + min_v_band_size;
-			size_t end = i + v_size;
-			for (; i < end; i++) {
-				if (i == filter->vert_grid.capacity) {
-					break;
-				}
-				filter->vert_grid.array[i] = intensity;
-			}
-		}
+		fill_bands(&filter->horiz_grid, filter->min_block_width, filter->max_block_width);
+		fill_bands(&filter->vert_grid, filter->min_block_height, filter->max_block_height);
 		obs_enter_graphics();
 		if (filter->horiz_grid_texture) {
 			gs_texture_destroy(filter->horiz_grid_texture);
@@ -338,24 +345,10 @@ void digital_glitch_filter_video_tick(retro_effects_filter_data_t *data, float s
 
 		filter->grid_next_update = filter->local_time + interval;
 	}
-	if (filter->local_time > filter->rgb_drift_next_update) {
-		if (filter->rgb_drift_grid.capacity != data->base->height) {
+	if (filter->local_time >= filter->rgb_drift_next_update || filter->rgb_drift_grid.num != data->base->height) {
+		if (filter->rgb_drift_grid.num != data->base->height)
 			da_resize(filter->rgb_drift_grid, data->base->height);
-		}
-		size_t i = 0;
-		while (i < filter->rgb_drift_grid.capacity) {
-			float intensity = (float)rand() / (float)RAND_MAX;
-			float r = (float)rand() / (float)RAND_MAX;
-			float range = (float)(filter->max_rgb_drift_height - filter->min_rgb_drift_height + 1);
-			uint32_t v_size = (uint32_t)floor(r * range) + filter->min_rgb_drift_height;
-			size_t end = i + v_size;
-			for (; i < end; i++) {
-				if (i == filter->rgb_drift_grid.capacity) {
-					break;
-				}
-				filter->rgb_drift_grid.array[i] = intensity;
-			}
-		}
+		fill_bands(&filter->rgb_drift_grid, filter->min_rgb_drift_height, filter->max_rgb_drift_height);
 		obs_enter_graphics();
 		if (filter->rgb_drift_texture) {
 			gs_texture_destroy(filter->rgb_drift_texture);
@@ -393,10 +386,11 @@ static void digital_glitch_load_effect(digital_glitch_filter_data_t *filter)
 	dstr_free(&filename);
 
 	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text);
+	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
-	filter->effect_digital_glitch = gs_effect_create(shader_dstr.array, NULL, &errors);
+	filter->effect_digital_glitch =
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);

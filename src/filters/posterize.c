@@ -335,8 +335,7 @@ static void posterize_load_effect(posterize_filter_data_t *filter)
 	dstr_free(&filename);
 
 	obs_enter_graphics();
-	filter->effect_posterize =
-		gs_effect_create(shader_text, NULL, &errors);
+	filter->effect_posterize = (shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	bfree(shader_text);

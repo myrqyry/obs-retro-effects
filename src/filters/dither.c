@@ -345,14 +345,15 @@ static void dither_load_effect(dither_filter_data_t *filter)
 		dstr_cat(&shader_dstr, "#define ROUND_UV_TO_PIXEL\n");
 	}
 
-	dstr_cat(&shader_dstr, shader_text);
+	dstr_cat(&shader_dstr, shader_text ? shader_text : "");
 
 	obs_enter_graphics();
 	int device_type = gs_get_device_type();
 	if (device_type == GS_DEVICE_OPENGL) {
 		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
-	filter->effect_dither = gs_effect_create(shader_dstr.array, NULL, &errors);
+	filter->effect_dither =
+		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
 	obs_leave_graphics();
 
 	dstr_free(&shader_dstr);
