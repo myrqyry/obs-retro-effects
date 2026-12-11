@@ -29,9 +29,9 @@ void vhs_destroy(retro_effects_filter_data_t *filter)
 	filter->active_filter_data = NULL;
 }
 
-void vhs_unset_settings(retro_effects_filter_data_t* filter)
+void vhs_unset_settings(retro_effects_filter_data_t *filter)
 {
-	obs_data_t* settings = obs_source_get_settings(filter->base->context);
+	obs_data_t *settings = obs_source_get_settings(filter->base->context);
 	//obs_data_unset_user_value(settings, "vhs_size");
 	obs_data_unset_user_value(settings, "vhs_wrinkle_occurrence");
 	obs_data_unset_user_value(settings, "vhs_wrinkle_occurrence_prob");
@@ -107,43 +107,32 @@ void vhs_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 	if (obs_data_has_user_value(settings, "vhs_wrinkle_occurrence_prob")) {
 		if (!obs_data_has_user_value(settings, "vhs_wrinkle_occurrence"))
 			obs_data_set_double(settings, "vhs_wrinkle_occurrence",
-				obs_data_get_double(settings, "vhs_wrinkle_occurrence_prob"));
+					    obs_data_get_double(settings, "vhs_wrinkle_occurrence_prob"));
 		obs_data_unset_user_value(settings, "vhs_wrinkle_occurrence_prob");
 	}
 
 	filter->tape_wrinkle_duration = (float)obs_data_get_double(settings, "vhs_wrinkle_duration");
 	filter->tape_wrinkle_size = (float)obs_data_get_double(settings, "vhs_wrinkle_size");
 	filter->tape_wrinkle_occurrence = (float)obs_data_get_double(settings, "vhs_wrinkle_occurrence");
-	filter->pop_line_prob =
-		(float)(obs_data_get_double(settings, "vhs_pop_lines_amount") /
-		(100.0 * 1000.0));
+	filter->pop_line_prob = (float)(obs_data_get_double(settings, "vhs_pop_lines_amount") / (100.0 * 1000.0));
 	if (filter->reload_effect) {
 		filter->reload_effect = false;
 		vhs_load_effect(filter);
 	}
 
-	filter->hs_primary_offset = (float)obs_data_get_double(
-		settings, "vhs_head_switch_primary_offset");
-	filter->hs_primary_thickness = (float)obs_data_get_double(
-		settings, "vhs_head_switch_primary_thickness");
-	filter->hs_secondary_horiz_offset = (float)obs_data_get_double(
-		settings, "vhs_head_switch_secondary_horiz_offset");
-	filter->hs_secondary_vert_offset = (float)obs_data_get_double(
-		settings, "vhs_head_switch_secondary_vert_amount");
-	filter->hs_secondary_thickness = (float)obs_data_get_double(
-		settings, "vhs_head_switch_secondary_thickness");
-	filter->frame_jitter_min_size = (float)obs_data_get_double(
-		settings, "vhs_jitter_min_size");
-	filter->frame_jitter_max_size =
-		(float)obs_data_get_double(settings, "vhs_jitter_max_size");
-	filter->frame_jitter_min_period = (float)obs_data_get_double(
-		settings, "vhs_jitter_min_period");
-	filter->frame_jitter_max_period = (float)obs_data_get_double(
-		settings, "vhs_jitter_max_period");
-	filter->frame_jitter_min_interval = (float)obs_data_get_double(
-		settings, "vhs_jitter_min_interval");
-	filter->frame_jitter_max_interval = (float)obs_data_get_double(
-		settings, "vhs_jitter_max_interval");
+	filter->hs_primary_offset = (float)obs_data_get_double(settings, "vhs_head_switch_primary_offset");
+	filter->hs_primary_thickness = (float)obs_data_get_double(settings, "vhs_head_switch_primary_thickness");
+	filter->hs_secondary_horiz_offset =
+		(float)obs_data_get_double(settings, "vhs_head_switch_secondary_horiz_offset");
+	filter->hs_secondary_vert_offset =
+		(float)obs_data_get_double(settings, "vhs_head_switch_secondary_vert_amount");
+	filter->hs_secondary_thickness = (float)obs_data_get_double(settings, "vhs_head_switch_secondary_thickness");
+	filter->frame_jitter_min_size = (float)obs_data_get_double(settings, "vhs_jitter_min_size");
+	filter->frame_jitter_max_size = (float)obs_data_get_double(settings, "vhs_jitter_max_size");
+	filter->frame_jitter_min_period = (float)obs_data_get_double(settings, "vhs_jitter_min_period");
+	filter->frame_jitter_max_period = (float)obs_data_get_double(settings, "vhs_jitter_max_period");
+	filter->frame_jitter_min_interval = (float)obs_data_get_double(settings, "vhs_jitter_min_interval");
+	filter->frame_jitter_max_interval = (float)obs_data_get_double(settings, "vhs_jitter_max_interval");
 }
 
 void vhs_filter_defaults(obs_data_t *settings)
@@ -171,8 +160,7 @@ void vhs_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "vhs_osd_start", 0);
 }
 
-void vhs_filter_properties(retro_effects_filter_data_t *data,
-			   obs_properties_t *props)
+void vhs_filter_properties(retro_effects_filter_data_t *data, obs_properties_t *props)
 {
 	UNUSED_PARAMETER(data);
 	// vhs Type
@@ -180,116 +168,83 @@ void vhs_filter_properties(retro_effects_filter_data_t *data,
 	obs_property_t *p;
 
 	obs_properties_t *jitter_group = obs_properties_create();
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_min_size",
-		obs_module_text("RetroEffects.VHS.Jitter.MinSize"), 0.0, 20.0,
-		1.0);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_min_size",
+					    obs_module_text("RetroEffects.VHS.Jitter.MinSize"), 0.0, 20.0, 1.0);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_max_size",
-		obs_module_text("RetroEffects.VHS.Jitter.MaxSize"), 0.0, 20.0,
-		1.0);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_max_size",
+					    obs_module_text("RetroEffects.VHS.Jitter.MaxSize"), 0.0, 20.0, 1.0);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_min_period",
-		obs_module_text("RetroEffects.VHS.Jitter.MinPeriod"), 0.01, 1.0,
-		0.01);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_min_period",
+					    obs_module_text("RetroEffects.VHS.Jitter.MinPeriod"), 0.01, 1.0, 0.01);
 	obs_property_float_set_suffix(p, "s");
 
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_max_period",
-		obs_module_text("RetroEffects.VHS.Jitter.MaxPeriod"), 0.01, 1.0,
-		0.01);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_max_period",
+					    obs_module_text("RetroEffects.VHS.Jitter.MaxPeriod"), 0.01, 1.0, 0.01);
 	obs_property_float_set_suffix(p, "s");
 
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_min_interval",
-		obs_module_text("RetroEffects.VHS.Jitter.MinInterval"), 0.0,
-		100.0, 0.1
-	);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_min_interval",
+					    obs_module_text("RetroEffects.VHS.Jitter.MinInterval"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "s");
 
-	p = obs_properties_add_float_slider(
-		jitter_group, "vhs_jitter_max_interval",
-		obs_module_text("RetroEffects.VHS.Jitter.MaxInterval"), 0.0,
-		100.0, 0.1);
+	p = obs_properties_add_float_slider(jitter_group, "vhs_jitter_max_interval",
+					    obs_module_text("RetroEffects.VHS.Jitter.MaxInterval"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "s");
 
-	obs_properties_add_group(
-		props, "vhs_jitter_group",
-		obs_module_text("RetroEffects.VHS.Jitter"),
-		OBS_GROUP_NORMAL, jitter_group);
+	obs_properties_add_group(props, "vhs_jitter_group", obs_module_text("RetroEffects.VHS.Jitter"),
+				 OBS_GROUP_NORMAL, jitter_group);
 
 	obs_properties_t *tape_wrinkle_group = obs_properties_create();
-	p = obs_properties_add_float_slider(
-		tape_wrinkle_group, "vhs_wrinkle_occurrence",
-		obs_module_text("RetroEffects.VHS.Wrinkle.Occurrence"), -20.0, 120.0, 0.1);
+	p = obs_properties_add_float_slider(tape_wrinkle_group, "vhs_wrinkle_occurrence",
+					    obs_module_text("RetroEffects.VHS.Wrinkle.Occurrence"), -20.0, 120.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	p = obs_properties_add_float_slider(
-		tape_wrinkle_group, "vhs_wrinkle_size",
-		obs_module_text("RetroEffects.VHS.Wrinkle.Size"), 0.0,
-		20.0, 0.1);
+	p = obs_properties_add_float_slider(tape_wrinkle_group, "vhs_wrinkle_size",
+					    obs_module_text("RetroEffects.VHS.Wrinkle.Size"), 0.0, 20.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	p = obs_properties_add_float_slider(
-		tape_wrinkle_group, "vhs_wrinkle_duration",
-		obs_module_text("RetroEffects.VHS.Wrinkle.Duration"), 0.1, 20.0,
-		0.1);
+	p = obs_properties_add_float_slider(tape_wrinkle_group, "vhs_wrinkle_duration",
+					    obs_module_text("RetroEffects.VHS.Wrinkle.Duration"), 0.1, 20.0, 0.1);
 	obs_property_float_set_suffix(p, "s");
 
-	obs_properties_add_group(
-		props, "vhs_wrinkle_group",
-		obs_module_text("RetroEffects.VHS.Wrinkle"),
-		OBS_GROUP_NORMAL, tape_wrinkle_group);
+	obs_properties_add_group(props, "vhs_wrinkle_group", obs_module_text("RetroEffects.VHS.Wrinkle"),
+				 OBS_GROUP_NORMAL, tape_wrinkle_group);
 
 	obs_properties_t *pop_lines_group = obs_properties_create();
-	p = obs_properties_add_float_slider(
-		pop_lines_group, "vhs_pop_lines_amount",
-		obs_module_text("RetroEffects.VHS.PopLines.Amount"), 0.0, 100.0,
-		0.1);
+	p = obs_properties_add_float_slider(pop_lines_group, "vhs_pop_lines_amount",
+					    obs_module_text("RetroEffects.VHS.PopLines.Amount"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	obs_properties_add_group(
-		props, "vhs_pop_lines_group",
-		obs_module_text("RetroEffects.VHS.PopLines"),
-		OBS_GROUP_NORMAL, pop_lines_group);
+	obs_properties_add_group(props, "vhs_pop_lines_group", obs_module_text("RetroEffects.VHS.PopLines"),
+				 OBS_GROUP_NORMAL, pop_lines_group);
 
 	obs_properties_t *head_switching = obs_properties_create();
 
-	p = obs_properties_add_float_slider(
-		head_switching, "vhs_head_switch_primary_thickness",
-		obs_module_text("RetroEffects.VHS.HeadSwitch.PrimaryThickness"), 0.0, 100.0,
-		1.0);
+	p = obs_properties_add_float_slider(head_switching, "vhs_head_switch_primary_thickness",
+					    obs_module_text("RetroEffects.VHS.HeadSwitch.PrimaryThickness"), 0.0, 100.0,
+					    1.0);
 	obs_property_float_set_suffix(p, "px");
-	p = obs_properties_add_float_slider(
-		head_switching, "vhs_head_switch_primary_offset",
-		obs_module_text("RetroEffects.VHS.HeadSwitch.PrimaryAmount"),
-		-100.0, 100.0, 1.0);
+	p = obs_properties_add_float_slider(head_switching, "vhs_head_switch_primary_offset",
+					    obs_module_text("RetroEffects.VHS.HeadSwitch.PrimaryAmount"), -100.0, 100.0,
+					    1.0);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		head_switching, "vhs_head_switch_secondary_thickness",
-		obs_module_text("RetroEffects.VHS.HeadSwitch.SecondaryThickness"),
-		0.0, 100.0, 1.0);
+	p = obs_properties_add_float_slider(head_switching, "vhs_head_switch_secondary_thickness",
+					    obs_module_text("RetroEffects.VHS.HeadSwitch.SecondaryThickness"), 0.0,
+					    100.0, 1.0);
 	obs_property_float_set_suffix(p, "px");
-	p = obs_properties_add_float_slider(
-		head_switching, "vhs_head_switch_secondary_horiz_offset",
-		obs_module_text("RetroEffects.VHS.HeadSwitch.SecondaryHorizontalOffset"),
-		-100.0, 100.0, 1.0);
+	p = obs_properties_add_float_slider(head_switching, "vhs_head_switch_secondary_horiz_offset",
+					    obs_module_text("RetroEffects.VHS.HeadSwitch.SecondaryHorizontalOffset"),
+					    -100.0, 100.0, 1.0);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		head_switching, "vhs_head_switch_secondary_vert_amount",
-		obs_module_text(
-			"RetroEffects.VHS.HeadSwitch.SecondaryAmount"),
-		0, 10.0, 0.1);
+	p = obs_properties_add_float_slider(head_switching, "vhs_head_switch_secondary_vert_amount",
+					    obs_module_text("RetroEffects.VHS.HeadSwitch.SecondaryAmount"), 0, 10.0,
+					    0.1);
 	obs_property_float_set_suffix(p, "px");
 
-	obs_properties_add_group(props, "vhs_head_switching_group",
-				 obs_module_text("RetroEffects.VHS.HeadSwitch"),
+	obs_properties_add_group(props, "vhs_head_switching_group", obs_module_text("RetroEffects.VHS.HeadSwitch"),
 				 OBS_GROUP_NORMAL, head_switching);
 
 	/* Optional hardware character-generator display: Off by default to
@@ -347,8 +302,7 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender =
-		create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender(base->output_texrender);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -360,47 +314,38 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 		gs_effect_set_texture(filter->param_image, image);
 	}
 	if (filter->param_wrinkle_position) {
-		gs_effect_set_float(filter->param_wrinkle_position,
-				    filter->wrinkle_position);
+		gs_effect_set_float(filter->param_wrinkle_position, filter->wrinkle_position);
 	}
 	if (filter->param_wrinkle_size) {
-		gs_effect_set_float(filter->param_wrinkle_size,
-				    filter->tape_wrinkle_size / 100.0f);
+		gs_effect_set_float(filter->param_wrinkle_size, filter->tape_wrinkle_size / 100.0f);
 	}
 	if (filter->param_time) {
 		gs_effect_set_float(filter->param_time, filter->time);
 	}
 	if (filter->param_pop_line_prob) {
-		gs_effect_set_float(filter->param_pop_line_prob,
-				    filter->pop_line_prob);
+		gs_effect_set_float(filter->param_pop_line_prob, filter->pop_line_prob);
 	}
 	if (filter->param_hs_primary_offset) {
-		gs_effect_set_float(filter->param_hs_primary_offset,
-				    filter->hs_primary_offset);
+		gs_effect_set_float(filter->param_hs_primary_offset, filter->hs_primary_offset);
 	}
 	if (filter->param_hs_primary_thickness) {
-		gs_effect_set_float(filter->param_hs_primary_thickness,
-				    filter->hs_primary_thickness);
+		gs_effect_set_float(filter->param_hs_primary_thickness, filter->hs_primary_thickness);
 	}
 	if (filter->param_hs_secondary_vert_offset) {
 		// At Zero -secondary_thickness
 		// At 1.0 -secondary_thickness + (mult * amount)/
 		float offset = -filter->hs_secondary_thickness;
 		offset += (filter->hs_secondary_vert_offset * filter->hs_primary_offset);
-		gs_effect_set_float(filter->param_hs_secondary_vert_offset,
-				    offset);
+		gs_effect_set_float(filter->param_hs_secondary_vert_offset, offset);
 	}
 	if (filter->param_hs_secondary_horiz_offset) {
-		gs_effect_set_float(filter->param_hs_secondary_horiz_offset,
-				    filter->hs_secondary_horiz_offset);
+		gs_effect_set_float(filter->param_hs_secondary_horiz_offset, filter->hs_secondary_horiz_offset);
 	}
 	if (filter->param_hs_secondary_thickness) {
-		gs_effect_set_float(filter->param_hs_secondary_thickness,
-				    filter->hs_secondary_thickness);
+		gs_effect_set_float(filter->param_hs_secondary_thickness, filter->hs_secondary_thickness);
 	}
 	if (filter->param_horizontal_offset) {
-		gs_effect_set_float(filter->param_horizontal_offset,
-				    filter->current_jitter);
+		gs_effect_set_float(filter->param_horizontal_offset, filter->current_jitter);
 	}
 	bool use_osd = filter->osd.mode != VHS_OSD_HIDDEN;
 	if (use_osd && filter->param_osd_image && filter->param_osd_enabled) {
@@ -414,7 +359,7 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 			use_osd = false;
 		} else {
 			bool full = vhs_osd_status_visible(filter->osd.mode,
-				filter->local_time-filter->osd_last_status_change);
+							   filter->local_time - filter->osd_last_status_change);
 			if (full != filter->osd.full_status)
 				filter->osd_dirty = true;
 			filter->osd.full_status = full;
@@ -444,10 +389,8 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 	struct dstr technique;
 	dstr_init_copy(&technique, "Draw");
 
-	if (gs_texrender_begin(base->output_texrender, base->width,
-			       base->height)) {
-		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height,
-			 -100.0f, 100.0f);
+	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
+		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, technique.array))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
@@ -467,10 +410,9 @@ static void vhs_set_functions(retro_effects_filter_data_t *filter)
 	filter->filter_unset_settings = vhs_unset_settings;
 }
 
-void vhs_filter_video_tick(retro_effects_filter_data_t *data,
-				   float seconds)
+void vhs_filter_video_tick(retro_effects_filter_data_t *data, float seconds)
 {
-	
+
 	vhs_filter_data_t *filter = data->active_filter_data;
 	filter->time += seconds * 100.0f;
 	filter->local_time += seconds;
@@ -483,8 +425,7 @@ void vhs_filter_video_tick(retro_effects_filter_data_t *data,
 
 	//filter->local_time += filter->speed_factor * seconds;
 	if (filter->jitter) {
-		const float step = filter->jitter_step * seconds *
-			filter->jitter_size / filter->jitter_period;
+		const float step = filter->jitter_step * seconds * filter->jitter_size / filter->jitter_period;
 		const float inc = filter->current_jitter + step;
 		filter->current_jitter = inc < filter->jitter_size ? inc : filter->jitter_size;
 		//filter->current_jitter = min(filter->current_jitter + step, filter->jitter_size);
@@ -496,23 +437,17 @@ void vhs_filter_video_tick(retro_effects_filter_data_t *data,
 			// Pick a new interval/start time
 			const float interval =
 				(float)((double)rand() / (double)RAND_MAX) *
-				(filter->frame_jitter_max_interval -
-				 filter->frame_jitter_min_interval) +
+					(filter->frame_jitter_max_interval - filter->frame_jitter_min_interval) +
 				filter->frame_jitter_min_interval;
-			filter->jitter_start_time =
-				filter->local_time + interval;
+			filter->jitter_start_time = filter->local_time + interval;
 		}
-	} else if(filter->local_time > filter->jitter_start_time) {
-		filter->jitter_size =
-			(float)((double)rand() / (double)RAND_MAX) *
-				(filter->frame_jitter_max_size -
-				 filter->frame_jitter_min_size) +
-			filter->frame_jitter_min_size;
-		filter->jitter_period =
-			(float)((double)rand() / (double)RAND_MAX) *
-				(filter->frame_jitter_max_period -
-				 filter->frame_jitter_min_period) +
-			filter->frame_jitter_min_period;
+	} else if (filter->local_time > filter->jitter_start_time) {
+		filter->jitter_size = (float)((double)rand() / (double)RAND_MAX) *
+					      (filter->frame_jitter_max_size - filter->frame_jitter_min_size) +
+				      filter->frame_jitter_min_size;
+		filter->jitter_period = (float)((double)rand() / (double)RAND_MAX) *
+						(filter->frame_jitter_max_period - filter->frame_jitter_min_period) +
+					filter->frame_jitter_min_period;
 		filter->current_jitter = 0.0f;
 		filter->jitter_step = 1.0;
 		filter->jitter = filter->jitter_size > 0.001f;
@@ -570,18 +505,13 @@ static void vhs_load_effect(vhs_filter_data_t *filter)
 	dstr_free(&shader_dstr);
 	bfree(shader_text);
 	if (filter->effect_vhs == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load vhs.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load vhs.effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	} else {
-		size_t effect_count =
-			gs_effect_get_num_params(filter->effect_vhs);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->effect_vhs, effect_index);
+		size_t effect_count = gs_effect_get_num_params(filter->effect_vhs);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_vhs, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {
@@ -602,7 +532,7 @@ static void vhs_load_effect(vhs_filter_data_t *filter)
 				filter->param_hs_primary_thickness = param;
 			} else if (strcmp(info.name, "hs_secondary_vert_offset") == 0) {
 				filter->param_hs_secondary_vert_offset = param;
-			}  else if (strcmp(info.name, "hs_secondary_horiz_offset") == 0) {
+			} else if (strcmp(info.name, "hs_secondary_horiz_offset") == 0) {
 				filter->param_hs_secondary_horiz_offset = param;
 			} else if (strcmp(info.name, "hs_secondary_thickness") == 0) {
 				filter->param_hs_secondary_thickness = param;

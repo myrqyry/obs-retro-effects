@@ -3,7 +3,7 @@
 void blur_create(retro_effects_filter_data_t *filter)
 {
 	blur_data_t *data = bzalloc(sizeof(blur_data_t));
-	
+
 	da_init(data->kernel);
 	da_init(data->offset);
 	// Set device_type
@@ -17,7 +17,7 @@ void blur_create(retro_effects_filter_data_t *filter)
 
 void blur_destroy(retro_effects_filter_data_t *filter)
 {
-	
+
 	obs_enter_graphics();
 	if (filter->blur_data->gaussian_effect) {
 		gs_effect_destroy(filter->blur_data->gaussian_effect);
@@ -66,8 +66,7 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	uint32_t height = gs_texture_get_height(texture);
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->blur_output =
-			create_or_reset_texrender(data->blur_output);
+		data->blur_output = create_or_reset_texrender(data->blur_output);
 		texrender_set_texture(texture, data->blur_output);
 		return;
 	}
@@ -81,20 +80,15 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	switch (data->device_type) {
 	case GS_DEVICE_DIRECT3D_11:
 		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight,
-					  data->kernel.array,
-					  data->kernel.num * sizeof(float));
+			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
 		}
 		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset,
-					  data->offset.array,
-					  data->offset.num * sizeof(float));
+			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
 		}
 		break;
 	case GS_DEVICE_OPENGL:
 		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture,
-					      data->kernel_texture);
+			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
 		}
 	}
 
@@ -113,8 +107,7 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	set_blending_parameters();
 
 	if (gs_texrender_begin(data->blur_buffer_1, width, height)) {
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
-			 100.0f);
+		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, "Draw"))
 			gs_draw_sprite(texture, 0, width, height);
 		gs_texrender_end(data->blur_buffer_1);
@@ -127,10 +120,8 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	image = gs_effect_get_param_by_name(effect, "image");
 	gs_effect_set_texture(image, texture2);
 
-	if (data->device_type == GS_DEVICE_OPENGL &&
-	    data->param_kernel_texture) {
-		gs_effect_set_texture(data->param_kernel_texture,
-				      data->kernel_texture);
+	if (data->device_type == GS_DEVICE_OPENGL && data->param_kernel_texture) {
+		gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
 	}
 
 	texel_step.x = 0.0f;
@@ -142,8 +133,7 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	data->blur_output = create_or_reset_texrender(data->blur_output);
 
 	if (gs_texrender_begin(data->blur_output, width, height)) {
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
-			 100.0f);
+		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, "Draw"))
 			gs_draw_sprite(texture2, 0, width, height);
 		gs_texrender_end(data->blur_output);
@@ -167,8 +157,7 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 	uint32_t height = gs_texture_get_height(texture);
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->blur_output =
-			create_or_reset_texrender(data->blur_output);
+		data->blur_output = create_or_reset_texrender(data->blur_output);
 		texrender_set_texture(texture, data->blur_output);
 		return;
 	}
@@ -180,20 +169,15 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 	switch (data->device_type) {
 	case GS_DEVICE_DIRECT3D_11:
 		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight,
-					  data->kernel.array,
-					  data->kernel.num * sizeof(float));
+			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
 		}
 		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset,
-					  data->offset.array,
-					  data->offset.num * sizeof(float));
+			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
 		}
 		break;
 	case GS_DEVICE_OPENGL:
 		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture,
-					      data->kernel_texture);
+			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
 		}
 		break;
 	}
@@ -218,8 +202,7 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 	const char *technique = "Draw";
 
 	if (gs_texrender_begin(data->blur_output, width, height)) {
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
-			 100.0f);
+		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, technique))
 			gs_draw_sprite(texture, 0, width, height);
 		gs_texrender_end(data->blur_output);
@@ -227,7 +210,6 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 
 	gs_blend_state_pop();
 }
-
 
 static void load_1d_gaussian_effect(blur_data_t *filter)
 {
@@ -238,19 +220,15 @@ static void load_1d_gaussian_effect(blur_data_t *filter)
 		obs_leave_graphics();
 	}
 
-	const char *effect_file_path =
-		filter->device_type == GS_DEVICE_DIRECT3D_11
-			? "/shaders/gaussian_1d.effect"
-			: "/shaders/gaussian_1d_texture.effect";
+	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
+					       ? "/shaders/gaussian_1d.effect"
+					       : "/shaders/gaussian_1d_texture.effect";
 
-	filter->gaussian_effect =
-		load_shader_effect(filter->gaussian_effect, effect_file_path);
+	filter->gaussian_effect = load_shader_effect(filter->gaussian_effect, effect_file_path);
 	if (filter->gaussian_effect) {
 		size_t effect_count = gs_effect_get_num_params(filter->gaussian_effect);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->gaussian_effect, effect_index);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->gaussian_effect, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "uv_size") == 0) {
@@ -270,7 +248,8 @@ static void load_1d_gaussian_effect(blur_data_t *filter)
 	}
 }
 
-void set_gaussian_radius(float radius, blur_data_t* filter) {
+void set_gaussian_radius(float radius, blur_data_t *filter)
+{
 	filter->radius = radius;
 	if (radius > MIN_GAUSSIAN_BLUR_RADIUS) {
 		sample_kernel(radius, filter);
@@ -290,45 +269,34 @@ static void sample_kernel(float radius, blur_data_t *filter)
 	radius = (float)fmax(fmin(radius, max_radius), min_radius);
 
 	// 1. Calculate discrete weights
-	const float bins_per_pixel =
-		((2.f * (float)gaussian_kernel_size - 1.f)) /
-		(1.f + 2.f * radius);
+	const float bins_per_pixel = ((2.f * (float)gaussian_kernel_size - 1.f)) / (1.f + 2.f * radius);
 	size_t current_bin = 0;
 	float fractional_bin = 0.5f;
-	float ceil_radius = (radius - (float)floor(radius)) < 0.001f
-				    ? radius
-				    : (float)ceil(radius);
+	float ceil_radius = (radius - (float)floor(radius)) < 0.001f ? radius : (float)ceil(radius);
 	float fractional_extra = 1.0f - (ceil_radius - radius);
 
 	for (int i = 0; i <= (int)ceil_radius; i++) {
-		float fractional_pixel = i < (int)ceil_radius ? 1.0f
-					 : fractional_extra < 0.002f
-						 ? 1.0f
-						 : fractional_extra;
+		float fractional_pixel = i < (int)ceil_radius        ? 1.0f
+					 : fractional_extra < 0.002f ? 1.0f
+								     : fractional_extra;
 		float bpp_mult = i == 0 ? 0.5f : 1.0f;
-		float weight = 1.0f / bpp_mult * fractional_bin *
-			       gaussian_kernel[current_bin];
-		float remaining_bins =
-			bpp_mult * fractional_pixel * bins_per_pixel -
-			fractional_bin;
+		float weight = 1.0f / bpp_mult * fractional_bin * gaussian_kernel[current_bin];
+		float remaining_bins = bpp_mult * fractional_pixel * bins_per_pixel - fractional_bin;
 		while ((int)floor(remaining_bins) > 0) {
 			current_bin++;
-			weight +=
-				1.0f / bpp_mult * gaussian_kernel[current_bin];
+			weight += 1.0f / bpp_mult * gaussian_kernel[current_bin];
 			remaining_bins -= 1.f;
 		}
 		current_bin++;
 		if (remaining_bins > 1.e-6f) {
-			weight += 1.0f / bpp_mult *
-				  gaussian_kernel[current_bin] * remaining_bins;
+			weight += 1.0f / bpp_mult * gaussian_kernel[current_bin] * remaining_bins;
 			fractional_bin = 1.0f - remaining_bins;
 		} else {
 			fractional_bin = 1.0f;
 		}
 		if (weight > 1.0001f || weight < 0.0f) {
-			blog(LOG_WARNING,
-			     "   === BAD WEIGHT VALUE FOR GAUSSIAN === [%d] %f",
-			     (int)(d_weights.num + 1), weight);
+			blog(LOG_WARNING, "   === BAD WEIGHT VALUE FOR GAUSSIAN === [%d] %f", (int)(d_weights.num + 1),
+			     weight);
 			weight = 0.0;
 		}
 		da_push_back(d_weights, &weight);
@@ -360,11 +328,9 @@ static void sample_kernel(float radius, blur_data_t *filter)
 	da_push_back(weight_offset_texture, &d_offsets.array[0]);
 
 	for (size_t i = 1; i < d_weights.num - 1; i += 2) {
-		const float weight =
-			d_weights.array[i] + d_weights.array[i + 1];
+		const float weight = d_weights.array[i] + d_weights.array[i + 1];
 		const float offset =
-			(d_offsets.array[i] * d_weights.array[i] +
-			 d_offsets.array[i + 1] * d_weights.array[i + 1]) /
+			(d_offsets.array[i] * d_weights.array[i] + d_offsets.array[i + 1] * d_weights.array[i + 1]) /
 			weight;
 
 		da_push_back(weights, &weight);
@@ -412,9 +378,8 @@ static void sample_kernel(float radius, blur_data_t *filter)
 		gs_texture_destroy(filter->kernel_texture);
 	}
 
-	filter->kernel_texture = gs_texture_create(
-		(uint32_t)weight_offset_texture.num / 2u, 1u, GS_RG32F, 1u,
-		(const uint8_t **)&weight_offset_texture.array, 0);
+	filter->kernel_texture = gs_texture_create((uint32_t)weight_offset_texture.num / 2u, 1u, GS_RG32F, 1u,
+						   (const uint8_t **)&weight_offset_texture.array, 0);
 
 	if (!filter->kernel_texture) {
 		blog(LOG_WARNING, "Gaussian Texture couldn't be created.");

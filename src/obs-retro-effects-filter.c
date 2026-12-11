@@ -19,20 +19,19 @@
 #include "blur/blur.h"
 #include "blur/bloom.h"
 
-struct obs_source_info obs_retro_effects_filter = {
-	.id = "obs_retro_effects_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = retro_effects_filter_name,
-	.create = retro_effects_filter_create,
-	.destroy = retro_effects_filter_destroy,
-	.update = retro_effects_filter_update,
-	.video_render = retro_effects_filter_video_render,
-	.video_tick = retro_effects_filter_video_tick,
-	.get_width = retro_effects_filter_width,
-	.get_height = retro_effects_filter_height,
-	.get_properties = retro_effects_filter_properties,
-	.get_defaults = retro_effects_filter_defaults};
+struct obs_source_info obs_retro_effects_filter = {.id = "obs_retro_effects_filter",
+						   .type = OBS_SOURCE_TYPE_FILTER,
+						   .output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
+						   .get_name = retro_effects_filter_name,
+						   .create = retro_effects_filter_create,
+						   .destroy = retro_effects_filter_destroy,
+						   .update = retro_effects_filter_update,
+						   .video_render = retro_effects_filter_video_render,
+						   .video_tick = retro_effects_filter_video_tick,
+						   .get_width = retro_effects_filter_width,
+						   .get_height = retro_effects_filter_height,
+						   .get_properties = retro_effects_filter_properties,
+						   .get_defaults = retro_effects_filter_defaults};
 
 static const char *retro_effects_filter_name(void *unused)
 {
@@ -40,20 +39,16 @@ static const char *retro_effects_filter_name(void *unused)
 	return obs_module_text("Retro Effects");
 }
 
-static void *retro_effects_filter_create(obs_data_t *settings,
-					 obs_source_t *source)
+static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *source)
 {
 	// This function should initialize all pointers in the data
 	// structure.
-	retro_effects_filter_data_t *filter =
-		bzalloc(sizeof(retro_effects_filter_data_t));
+	retro_effects_filter_data_t *filter = bzalloc(sizeof(retro_effects_filter_data_t));
 
 	filter->base = bzalloc(sizeof(base_filter_data_t));
 	filter->base->context = source;
-	filter->base->input_texrender =
-		create_or_reset_texrender(filter->base->input_texrender);
-	filter->base->output_texrender =
-		create_or_reset_texrender(filter->base->output_texrender);
+	filter->base->input_texrender = create_or_reset_texrender(filter->base->input_texrender);
+	filter->base->output_texrender = create_or_reset_texrender(filter->base->output_texrender);
 	filter->base->param_output_image = NULL;
 	filter->base->rendered = false;
 	filter->base->rendering = false;
@@ -160,58 +155,31 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 	obs_properties_set_param(props, filter, NULL);
 
-	obs_property_t *filter_list = obs_properties_add_list(
-		props, "filter_type", obs_module_text("RetroEffects.Filter"),
-		OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_t *filter_list = obs_properties_add_list(props, "filter_type",
+							      obs_module_text("RetroEffects.Filter"),
+							      OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_CA_LABEL),
-				  RETRO_FILTER_CA);
-	obs_property_list_add_int(
-		filter_list, obs_module_text(RETRO_FILTER_FRAME_SKIP_LABEL),
-		RETRO_FILTER_FRAME_SKIP);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_INTERLACE_LABEL),
-				  RETRO_FILTER_INTERLACE);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_POSTERIZE_LABEL),
-				  RETRO_FILTER_POSTERIZE);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_DITHER_LABEL),
-				  RETRO_FILTER_DITHER);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_CRT_LABEL),
-				  RETRO_FILTER_CRT);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_NTSC_LABEL),
-				  RETRO_FILTER_NTSC);
-	obs_property_list_add_int(
-		filter_list, obs_module_text(RETRO_FILTER_CATHODE_BOOT_LABEL),
-		RETRO_FILTER_CATHODE_BOOT);
-	obs_property_list_add_int(
-		filter_list, obs_module_text(RETRO_FILTER_MATRIX_RAIN_LABEL),
-		RETRO_FILTER_MATRIX_RAIN);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_CODEC_LABEL),
-				  RETRO_FILTER_CODEC);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_VHS_LABEL),
-				  RETRO_FILTER_VHS);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_BLOOM_LABEL),
-				  RETRO_FILTER_BLOOM);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_SCANLINES_LABEL),
-				  RETRO_FILTER_SCANLINES);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_DIGITAL_GLITCH_LABEL),
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_CA_LABEL), RETRO_FILTER_CA);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_FRAME_SKIP_LABEL), RETRO_FILTER_FRAME_SKIP);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_INTERLACE_LABEL), RETRO_FILTER_INTERLACE);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_POSTERIZE_LABEL), RETRO_FILTER_POSTERIZE);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_DITHER_LABEL), RETRO_FILTER_DITHER);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_CRT_LABEL), RETRO_FILTER_CRT);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_NTSC_LABEL), RETRO_FILTER_NTSC);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_CATHODE_BOOT_LABEL),
+				  RETRO_FILTER_CATHODE_BOOT);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_MATRIX_RAIN_LABEL),
+				  RETRO_FILTER_MATRIX_RAIN);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_CODEC_LABEL), RETRO_FILTER_CODEC);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_VHS_LABEL), RETRO_FILTER_VHS);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_BLOOM_LABEL), RETRO_FILTER_BLOOM);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_SCANLINES_LABEL), RETRO_FILTER_SCANLINES);
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_DIGITAL_GLITCH_LABEL),
 				  RETRO_FILTER_DIGITAL_GLITCH);
-	obs_property_list_add_int(filter_list,
-				  obs_module_text(RETRO_FILTER_ANALOG_GLITCH_LABEL),
+	obs_property_list_add_int(filter_list, obs_module_text(RETRO_FILTER_ANALOG_GLITCH_LABEL),
 				  RETRO_FILTER_ANALOG_GLITCH);
 
-	obs_property_set_modified_callback2(filter_list, filter_type_modified,
-					    data);
+	obs_property_set_modified_callback2(filter_list, filter_type_modified, data);
 
 	if (filter->filter_properties) {
 		filter->filter_properties(filter, props);
@@ -220,8 +188,7 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 	return props;
 }
 
-static bool filter_type_modified(void *data, obs_properties_t *props,
-				 obs_property_t *p, obs_data_t *settings)
+static bool filter_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	// retro_effects_filter_data_t *filter = data;
 	UNUSED_PARAMETER(data);
@@ -314,8 +281,7 @@ static void retro_effects_filter_video_tick(void *data, float seconds)
 
 static void retro_effects_filter_defaults(obs_data_t *settings)
 {
-	obs_data_set_default_int(settings, "filter_type",
-				 RETRO_FILTER_FRAME_SKIP);
+	obs_data_set_default_int(settings, "filter_type", RETRO_FILTER_FRAME_SKIP);
 }
 
 static void retro_effects_render_filter(retro_effects_filter_data_t *filter)
@@ -349,18 +315,13 @@ static void load_output_effect(retro_effects_filter_data_t *filter)
 
 	bfree(shader_text);
 	if (filter->base->output_effect == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load output.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load output.effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	} else {
-		size_t effect_count =
-			gs_effect_get_num_params(filter->base->output_effect);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->base->output_effect, effect_index);
+		size_t effect_count = gs_effect_get_num_params(filter->base->output_effect);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->base->output_effect, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "output_image") == 0) {

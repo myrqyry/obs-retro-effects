@@ -3,8 +3,7 @@
 
 void posterize_create(retro_effects_filter_data_t *filter)
 {
-	posterize_filter_data_t *data =
-		bzalloc(sizeof(posterize_filter_data_t));
+	posterize_filter_data_t *data = bzalloc(sizeof(posterize_filter_data_t));
 	filter->active_filter_data = data;
 	dstr_init_copy(&data->color_source_name, "");
 	posterize_set_functions(filter);
@@ -36,9 +35,9 @@ void posterize_destroy(retro_effects_filter_data_t *filter)
 	filter->active_filter_data = NULL;
 }
 
-void posterize_unset_settings(retro_effects_filter_data_t* filter)
+void posterize_unset_settings(retro_effects_filter_data_t *filter)
 {
-	obs_data_t* settings = obs_source_get_settings(filter->base->context);
+	obs_data_t *settings = obs_source_get_settings(filter->base->context);
 	obs_data_unset_user_value(settings, "posterize_levels");
 	obs_data_unset_user_value(settings, "posterize_technique");
 	obs_data_unset_user_value(settings, "posterize_palette");
@@ -48,28 +47,20 @@ void posterize_unset_settings(retro_effects_filter_data_t* filter)
 	obs_data_release(settings);
 }
 
-void posterize_filter_update(retro_effects_filter_data_t *data,
-			     obs_data_t *settings)
+void posterize_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 {
 	posterize_filter_data_t *filter = data->active_filter_data;
 	filter->levels = (float)obs_data_get_int(settings, "posterize_levels") - 1.0f;
 
-	vec4_from_rgba(&filter->color_1,
-		       (uint32_t)obs_data_get_int(settings,
-			"posterize_color_1"));
-	vec4_from_rgba(&filter->color_2,
-		       (uint32_t)obs_data_get_int(settings,
-						  "posterize_color_2"));
+	vec4_from_rgba(&filter->color_1, (uint32_t)obs_data_get_int(settings, "posterize_color_1"));
+	vec4_from_rgba(&filter->color_2, (uint32_t)obs_data_get_int(settings, "posterize_color_2"));
 
-	filter->technique =
-		(uint32_t)obs_data_get_int(settings, "posterize_technique");
+	filter->technique = (uint32_t)obs_data_get_int(settings, "posterize_technique");
 	int palette_id = (int)obs_data_get_int(settings, "posterize_palette");
-	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_PICO8
-		? palette_id : RETRO_PALETTE_DMG;
+	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_PICO8 ? palette_id
+												  : RETRO_PALETTE_DMG;
 
-
-	const char* color_source_name =
-		obs_data_get_string(settings, "posterize_map_source");
+	const char *color_source_name = obs_data_get_string(settings, "posterize_map_source");
 
 	dstr_copy(&filter->color_source_name, color_source_name);
 
@@ -100,61 +91,49 @@ void posterize_filter_update(retro_effects_filter_data_t *data,
 	//}
 }
 
-void posterize_filter_defaults(obs_data_t *settings) {
+void posterize_filter_defaults(obs_data_t *settings)
+{
 	obs_data_set_default_int(settings, "posterize_levels", 4);
 	obs_data_set_default_int(settings, "posterize_palette", RETRO_PALETTE_DMG);
 	obs_data_set_default_int(settings, "posterize_color_1", 4278190080);
 	obs_data_set_default_int(settings, "posterize_color_2", 4294967295);
 }
 
-void posterize_filter_properties(retro_effects_filter_data_t *data,
-				 obs_properties_t *props)
+void posterize_filter_properties(retro_effects_filter_data_t *data, obs_properties_t *props)
 {
-	obs_properties_add_int(props, "posterize_levels", "Levels", 2, 256,
-			       1);
+	obs_properties_add_int(props, "posterize_levels", "Levels", 2, 256, 1);
 
-	obs_property_t *technique = obs_properties_add_list(
-		props, "posterize_technique", obs_module_text("RetroEffects.Posterize.Technique"),
-		OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_t *technique = obs_properties_add_list(props, "posterize_technique",
+							    obs_module_text("RetroEffects.Posterize.Technique"),
+							    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 
-	obs_property_list_add_int(technique,
-		obs_module_text(POSTERIZE_COLOR_PASSTHROUGH_LABEL),
-		POSTERIZE_COLOR_PASSTHROUGH);
+	obs_property_list_add_int(technique, obs_module_text(POSTERIZE_COLOR_PASSTHROUGH_LABEL),
+				  POSTERIZE_COLOR_PASSTHROUGH);
 
-	obs_property_list_add_int(
-		technique, obs_module_text(POSTERIZE_COLOR_MAP_LABEL),
-		POSTERIZE_COLOR_MAP);
+	obs_property_list_add_int(technique, obs_module_text(POSTERIZE_COLOR_MAP_LABEL), POSTERIZE_COLOR_MAP);
 
-	obs_property_list_add_int(technique,
-		obs_module_text(POSTERIZE_COLOR_SOURCE_MAP_LABEL),
-		POSTERIZE_COLOR_SOURCE_MAP);
+	obs_property_list_add_int(technique, obs_module_text(POSTERIZE_COLOR_SOURCE_MAP_LABEL),
+				  POSTERIZE_COLOR_SOURCE_MAP);
 
 	obs_property_list_add_int(technique, obs_module_text(POSTERIZE_HARDWARE_PALETTE_LABEL),
-		POSTERIZE_HARDWARE_PALETTE);
+				  POSTERIZE_HARDWARE_PALETTE);
 	obs_property_set_modified_callback(technique, posterize_technique_modified);
 	obs_property_t *palette = obs_properties_add_list(props, "posterize_palette",
-		obs_module_text("RetroEffects.Palette"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+							  obs_module_text("RetroEffects.Palette"), OBS_COMBO_TYPE_LIST,
+							  OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.DMG"), RETRO_PALETTE_DMG);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.CGA"), RETRO_PALETTE_CGA);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.PICO8"), RETRO_PALETTE_PICO8);
 
-	obs_property_t *map_source = obs_properties_add_list(
-		props, "posterize_map_source",
-		obs_module_text("RetroEffects.Posterize.MapSource"),
-		OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
+	obs_property_t *map_source = obs_properties_add_list(props, "posterize_map_source",
+							     obs_module_text("RetroEffects.Posterize.MapSource"),
+							     OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 	obs_enum_sources(add_source_to_list, map_source);
 	obs_enum_scenes(add_source_to_list, map_source);
-	obs_property_list_insert_string(
-		map_source, 0,
-		obs_module_text("RetroEffects.Posterize.MapSource.None"),
-		"");
+	obs_property_list_insert_string(map_source, 0, obs_module_text("RetroEffects.Posterize.MapSource.None"), "");
 
-	obs_properties_add_color_alpha(
-		props, "posterize_color_1",
-		obs_module_text("RetroEffects.Posterize.Color1"));
-	obs_properties_add_color_alpha(
-		props, "posterize_color_2",
-		obs_module_text("RetroEffects.Posterize.Color2"));
+	obs_properties_add_color_alpha(props, "posterize_color_1", obs_module_text("RetroEffects.Posterize.Color1"));
+	obs_properties_add_color_alpha(props, "posterize_color_2", obs_module_text("RetroEffects.Posterize.Color2"));
 	obs_data_t *settings = obs_source_get_settings(data->base->context);
 	if (settings) {
 		posterize_technique_modified(props, technique, settings);
@@ -181,8 +160,7 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender =
-		create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender(base->output_texrender);
 
 	if (filter->param_image) {
 		gs_effect_set_texture(filter->param_image, image);
@@ -209,11 +187,7 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 
 	gs_texture_t *source_texture = NULL;
 	if (filter->technique == POSTERIZE_COLOR_SOURCE_MAP) {
-		obs_source_t *source =
-			filter->color_source
-				? obs_weak_source_get_source(
-					  filter->color_source)
-				: NULL;
+		obs_source_t *source = filter->color_source ? obs_weak_source_get_source(filter->color_source) : NULL;
 		if (!source) {
 			gs_texrender_t *tmp = base->output_texrender;
 			base->output_texrender = base->input_texrender;
@@ -226,11 +200,9 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 			GS_CS_SRGB_16F,
 			GS_CS_709_EXTENDED,
 		};
-		const enum gs_color_space space = obs_source_get_color_space(
-			source, OBS_COUNTOF(preferred_spaces),
-			preferred_spaces);
-		const enum gs_color_format format =
-			gs_get_format_from_space(space);
+		const enum gs_color_space space =
+			obs_source_get_color_space(source, OBS_COUNTOF(preferred_spaces), preferred_spaces);
+		const enum gs_color_format format = gs_get_format_from_space(space);
 
 		// Reuse across frames; changing color format requires a new target.
 		if (filter->color_source_render && filter->color_source_format != format) {
@@ -250,8 +222,7 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 		if (filter->color_source_render)
 			gs_texrender_reset(filter->color_source_render);
 		if (filter->color_source_render && base_width && base_height &&
-		    gs_texrender_begin_with_color_space(filter->color_source_render,
-						     base_width, base_height, space)) {
+		    gs_texrender_begin_with_color_space(filter->color_source_render, base_width, base_height, space)) {
 			const float w = (float)base_width;
 			const float h = (float)base_height;
 			struct vec4 clear_color;
@@ -288,16 +259,13 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 	set_render_parameters();
 	set_blending_parameters();
 
-	const char *technique = filter->technique == POSTERIZE_HARDWARE_PALETTE ? "DrawHardwarePalette"
-		: filter->technique == POSTERIZE_COLOR_PASSTHROUGH
-					? "Draw"
-					: filter->technique == POSTERIZE_COLOR_MAP
-					? "DrawColorMap" : "DrawSourceColorMap";
+	const char *technique = filter->technique == POSTERIZE_HARDWARE_PALETTE    ? "DrawHardwarePalette"
+				: filter->technique == POSTERIZE_COLOR_PASSTHROUGH ? "Draw"
+				: filter->technique == POSTERIZE_COLOR_MAP         ? "DrawColorMap"
+										   : "DrawSourceColorMap";
 
-	if (gs_texrender_begin(base->output_texrender, base->width,
-			       base->height)) {
-		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height,
-			 -100.0f, 100.0f);
+	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
+		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, technique))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
@@ -340,19 +308,13 @@ static void posterize_load_effect(posterize_filter_data_t *filter)
 
 	bfree(shader_text);
 	if (filter->effect_posterize == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load posterize.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load posterize.effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	} else {
-		size_t effect_count = gs_effect_get_num_params(
-			filter->effect_posterize);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->effect_posterize,
-				effect_index);
+		size_t effect_count = gs_effect_get_num_params(filter->effect_posterize);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_posterize, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {
@@ -374,9 +336,7 @@ static void posterize_load_effect(posterize_filter_data_t *filter)
 	}
 }
 
-static bool posterize_technique_modified(obs_properties_t *props,
-					 obs_property_t *p,
-					 obs_data_t *settings)
+static bool posterize_technique_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	// retro_effects_filter_data_t *filter = data;
 	UNUSED_PARAMETER(p);
@@ -409,26 +369,23 @@ static bool posterize_technique_modified(obs_properties_t *props,
 	return true;
 }
 
-void posterize_filter_video_tick(retro_effects_filter_data_t* data, float seconds)
+void posterize_filter_video_tick(retro_effects_filter_data_t *data, float seconds)
 {
 	UNUSED_PARAMETER(seconds);
-	posterize_filter_data_t* filter = data->active_filter_data;
+	posterize_filter_data_t *filter = data->active_filter_data;
 	if (filter->has_color_source && filter->color_source == NULL) {
 		load_color_source(filter);
 	}
 }
 
-void load_color_source(posterize_filter_data_t* filter)
+void load_color_source(posterize_filter_data_t *filter)
 {
-	obs_source_t* color_source = filter->has_color_source
-		? obs_get_source_by_name(filter->color_source_name.array)
-		: NULL;
-
+	obs_source_t *color_source = filter->has_color_source ? obs_get_source_by_name(filter->color_source_name.array)
+							      : NULL;
 
 	if (color_source) {
 		obs_weak_source_release(filter->color_source);
-		filter->color_source =
-			obs_source_get_weak_source(color_source);
+		filter->color_source = obs_source_get_weak_source(color_source);
 		obs_source_release(color_source);
 	} else {
 		if (filter->color_source) {

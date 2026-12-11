@@ -16,9 +16,9 @@ void crt_create(retro_effects_filter_data_t *filter)
 	obs_data_release(settings);
 }
 
-void crt_destroy(retro_effects_filter_data_t* filter)
+void crt_destroy(retro_effects_filter_data_t *filter)
 {
-	crt_filter_data_t* data = filter->active_filter_data;
+	crt_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_crt) {
 		gs_effect_destroy(data->effect_crt);
@@ -35,9 +35,9 @@ void crt_destroy(retro_effects_filter_data_t* filter)
 	filter->active_filter_data = NULL;
 }
 
-void crt_unset_settings(retro_effects_filter_data_t* filter)
+void crt_unset_settings(retro_effects_filter_data_t *filter)
 {
-	obs_data_t* settings = obs_source_get_settings(filter->base->context);
+	obs_data_t *settings = obs_source_get_settings(filter->base->context);
 	obs_data_unset_user_value(settings, "crt_phosphor_type");
 	obs_data_unset_user_value(settings, "crt_mask_intensity");
 	obs_data_unset_user_value(settings, "crt_bloom");
@@ -66,38 +66,24 @@ void crt_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 		crt_load_effect(filter);
 	}
 
-	filter->phosphor_size.x =
-		(float)obs_data_get_double(settings, "crt_phosphor_width")/9.0f;
-	filter->phosphor_size.y =
-		(float)obs_data_get_double(settings, "crt_phosphor_height")/9.0f;
-	filter->bloom_threshold =
-		(float)obs_data_get_double(settings, "crt_bloom_threshold") / 100.0f;
+	filter->phosphor_size.x = (float)obs_data_get_double(settings, "crt_phosphor_width") / 9.0f;
+	filter->phosphor_size.y = (float)obs_data_get_double(settings, "crt_phosphor_height") / 9.0f;
+	filter->bloom_threshold = (float)obs_data_get_double(settings, "crt_bloom_threshold") / 100.0f;
 
 	filter->bloom_size = (float)obs_data_get_double(settings, "crt_bloom");
-	filter->bloom_intensity =
-		(float)obs_data_get_double(settings, "crt_bloom_intensity")/100.0f;
+	filter->bloom_intensity = (float)obs_data_get_double(settings, "crt_bloom_intensity") / 100.0f;
 
-	filter->mask_intensity =
-		(float)obs_data_get_double(settings, "crt_mask_intensity") /
-		100.0f;	
+	filter->mask_intensity = (float)obs_data_get_double(settings, "crt_mask_intensity") / 100.0f;
 
-	filter->black_level =
-		(float)obs_data_get_double(settings, "crt_black_level") /
-		255.0f;
-	filter->white_level =
-		(float)obs_data_get_double(settings, "crt_white_level") /
-		255.0f;
-	filter->barrel_distortion =
-		(float)obs_data_get_double(settings, "crt_barrel_distort") *
-		0.05f;
-	filter->vignette_intensity =
-		(float)obs_data_get_double(settings, "crt_vignette") * 1.0f /
-		100.0f;
-	filter->corner_radius =
-		(float)obs_data_get_double(settings, "crt_corner_radius");
+	filter->black_level = (float)obs_data_get_double(settings, "crt_black_level") / 255.0f;
+	filter->white_level = (float)obs_data_get_double(settings, "crt_white_level") / 255.0f;
+	filter->barrel_distortion = (float)obs_data_get_double(settings, "crt_barrel_distort") * 0.05f;
+	filter->vignette_intensity = (float)obs_data_get_double(settings, "crt_vignette") * 1.0f / 100.0f;
+	filter->corner_radius = (float)obs_data_get_double(settings, "crt_corner_radius");
 }
 
-void crt_filter_defaults(obs_data_t *settings) {
+void crt_filter_defaults(obs_data_t *settings)
+{
 	obs_data_set_default_int(settings, "crt_phosphor_type", 17);
 	obs_data_set_default_double(settings, "crt_mask_intensity", 70.0);
 	obs_data_set_default_double(settings, "crt_bloom", 5.0);
@@ -110,81 +96,56 @@ void crt_filter_defaults(obs_data_t *settings) {
 	obs_data_set_default_double(settings, "crt_white_level", 190.0);
 }
 
-void crt_filter_properties(retro_effects_filter_data_t *data,
-			   obs_properties_t *props)
+void crt_filter_properties(retro_effects_filter_data_t *data, obs_properties_t *props)
 {
 	obs_data_t *settings = obs_source_get_settings(data->base->context);
 	obs_properties_t *phosphor_mask = obs_properties_create();
-	obs_properties_add_int_slider(
-		phosphor_mask, "crt_phosphor_type",
-		obs_module_text("RetroEffects.CRT.PhosphorLayout"), 0, 24, 1);
+	obs_properties_add_int_slider(phosphor_mask, "crt_phosphor_type",
+				      obs_module_text("RetroEffects.CRT.PhosphorLayout"), 0, 24, 1);
 
-	obs_property_t *p = obs_properties_add_float_slider(
-		phosphor_mask, "crt_mask_intensity",
-		obs_module_text("RetroEffects.CRT.PhoshporMaskIntensity"), 0.0, 100.0,
-		0.1);
-	obs_properties_add_group(
-		props, "crt_phosphor_mask",
-		obs_module_text("RetroEffects.CRT.PhosphorMask"),
-		OBS_GROUP_NORMAL, phosphor_mask);
+	obs_property_t *p = obs_properties_add_float_slider(phosphor_mask, "crt_mask_intensity",
+							    obs_module_text("RetroEffects.CRT.PhoshporMaskIntensity"),
+							    0.0, 100.0, 0.1);
+	obs_properties_add_group(props, "crt_phosphor_mask", obs_module_text("RetroEffects.CRT.PhosphorMask"),
+				 OBS_GROUP_NORMAL, phosphor_mask);
 
 	obs_properties_t *phosphor_bloom = obs_properties_create();
-	p = obs_properties_add_float_slider(
-		phosphor_bloom, "crt_bloom",
-		obs_module_text("RetroEffects.CRT.BloomSize"), 0.0, 32.0, 0.1);
+	p = obs_properties_add_float_slider(phosphor_bloom, "crt_bloom", obs_module_text("RetroEffects.CRT.BloomSize"),
+					    0.0, 32.0, 0.1);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		phosphor_bloom, "crt_bloom_threshold",
-		obs_module_text("RetroEffects.CRT.BloomThreshold"), 0.0, 100.0,
-		0.1);
+	p = obs_properties_add_float_slider(phosphor_bloom, "crt_bloom_threshold",
+					    obs_module_text("RetroEffects.CRT.BloomThreshold"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	p = obs_properties_add_float_slider(
-		phosphor_bloom, "crt_bloom_intensity",
-		obs_module_text("RetroEffects.CRT.BloomIntensity"), 0.0, 100.0,
-		0.1);
+	p = obs_properties_add_float_slider(phosphor_bloom, "crt_bloom_intensity",
+					    obs_module_text("RetroEffects.CRT.BloomIntensity"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	obs_properties_add_group(
-		props, "crt_phosphor_bloom",
-		obs_module_text("RetroEffects.CRT.PhosphorBloom"),
-		OBS_GROUP_NORMAL, phosphor_bloom);
+	obs_properties_add_group(props, "crt_phosphor_bloom", obs_module_text("RetroEffects.CRT.PhosphorBloom"),
+				 OBS_GROUP_NORMAL, phosphor_bloom);
 
 	obs_properties_t *crt_geometry = obs_properties_create();
-	p = obs_properties_add_float_slider(
-		crt_geometry, "crt_corner_radius",
-		obs_module_text("RetroEffects.CRT.CornerRadius"), 0.0, 500.0,
-		1.0);
+	p = obs_properties_add_float_slider(crt_geometry, "crt_corner_radius",
+					    obs_module_text("RetroEffects.CRT.CornerRadius"), 0.0, 500.0, 1.0);
 	obs_property_float_set_suffix(p, "px");
 
-	p = obs_properties_add_float_slider(
-		crt_geometry, "crt_barrel_distort",
-		obs_module_text("RetroEffects.CRT.BarrelDistortion"), 0.0, 100.0,
-		0.1);
+	p = obs_properties_add_float_slider(crt_geometry, "crt_barrel_distort",
+					    obs_module_text("RetroEffects.CRT.BarrelDistortion"), 0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
 
-	p = obs_properties_add_float_slider(
-		crt_geometry, "crt_vignette",
-		obs_module_text("RetroEffects.CRT.Vignette"), 0.0,
-					100.0, 0.1);
+	p = obs_properties_add_float_slider(crt_geometry, "crt_vignette", obs_module_text("RetroEffects.CRT.Vignette"),
+					    0.0, 100.0, 0.1);
 	obs_property_float_set_suffix(p, "%");
-	obs_properties_add_group(
-		props, "crt_geometry",
-		obs_module_text("RetroEffects.CRT.Geometry"),
-		OBS_GROUP_NORMAL, crt_geometry);
+	obs_properties_add_group(props, "crt_geometry", obs_module_text("RetroEffects.CRT.Geometry"), OBS_GROUP_NORMAL,
+				 crt_geometry);
 
 	obs_properties_t *color_correction = obs_properties_create();
-	obs_properties_add_float_slider(
-		color_correction, "crt_black_level",
-		obs_module_text("RetroEffects.CRT.BlackLevel"),
-					0.0, 255.0, 0.1);
-	obs_properties_add_float_slider(
-		color_correction, "crt_white_level",
-		obs_module_text("RetroEffects.CRT.WhiteLevel"),
-					0.0, 255.0, 0.1);
-	obs_properties_add_group(props, "crt_color_correction",
-				 obs_module_text("RetroEffects.CRT.ColorCorrection"),
+	obs_properties_add_float_slider(color_correction, "crt_black_level",
+					obs_module_text("RetroEffects.CRT.BlackLevel"), 0.0, 255.0, 0.1);
+	obs_properties_add_float_slider(color_correction, "crt_white_level",
+					obs_module_text("RetroEffects.CRT.WhiteLevel"), 0.0, 255.0, 0.1);
+	obs_properties_add_group(props, "crt_color_correction", obs_module_text("RetroEffects.CRT.ColorCorrection"),
 				 OBS_GROUP_NORMAL, color_correction);
 	obs_data_release(settings);
 }
@@ -205,12 +166,11 @@ void crt_filter_video_render(retro_effects_filter_data_t *data)
 	crt_filter_render_composite(data);
 }
 
-static void crt_filter_render_bloom(retro_effects_filter_data_t* data)
+static void crt_filter_render_bloom(retro_effects_filter_data_t *data)
 {
 	crt_filter_data_t *filter = data->active_filter_data;
 
-	gs_texture_t *image =
-		gs_texrender_get_texture(filter->phospher_mask_texrender);
+	gs_texture_t *image = gs_texrender_get_texture(filter->phospher_mask_texrender);
 
 	data->bloom_data->brightness_threshold = filter->bloom_threshold;
 	data->bloom_data->bloom_intensity = filter->bloom_intensity;
@@ -226,8 +186,7 @@ static void crt_filter_render_bloom(retro_effects_filter_data_t* data)
 	data->bloom_data->output = tmp;
 }
 
-
-static void crt_filter_render_crt_mask(retro_effects_filter_data_t* data)
+static void crt_filter_render_crt_mask(retro_effects_filter_data_t *data)
 {
 	base_filter_data_t *base = data->base;
 	crt_filter_data_t *filter = data->active_filter_data;
@@ -246,8 +205,7 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t* data)
 		return;
 	}
 
-	filter->phospher_mask_texrender =
-		create_or_reset_texrender(filter->phospher_mask_texrender);
+	filter->phospher_mask_texrender = create_or_reset_texrender(filter->phospher_mask_texrender);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -260,18 +218,15 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t* data)
 	}
 
 	if (filter->param_mask_intensity) {
-		gs_effect_set_float(filter->param_mask_intensity,
-				    filter->mask_intensity);
+		gs_effect_set_float(filter->param_mask_intensity, filter->mask_intensity);
 	}
 
 	if (filter->param_vignette_intensity) {
-		gs_effect_set_float(filter->param_vignette_intensity,
-				    filter->vignette_intensity);
+		gs_effect_set_float(filter->param_vignette_intensity, filter->vignette_intensity);
 	}
 
 	if (filter->param_corner_radius) {
-		gs_effect_set_float(filter->param_corner_radius,
-				    filter->corner_radius);
+		gs_effect_set_float(filter->param_corner_radius, filter->corner_radius);
 	}
 
 	set_render_parameters();
@@ -280,10 +235,8 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t* data)
 	struct dstr technique;
 	dstr_init_copy(&technique, "Draw");
 
-	if (gs_texrender_begin(filter->phospher_mask_texrender, base->width,
-			       base->height)) {
-		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height,
-			 -100.0f, 100.0f);
+	if (gs_texrender_begin(filter->phospher_mask_texrender, base->width, base->height)) {
+		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, technique.array))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(filter->phospher_mask_texrender);
@@ -301,7 +254,7 @@ static void crt_filter_render_blur(retro_effects_filter_data_t *data)
 	gaussian_area_blur(image, data->blur_data);
 }
 
-static void crt_filter_render_composite(retro_effects_filter_data_t* data)
+static void crt_filter_render_composite(retro_effects_filter_data_t *data)
 {
 	base_filter_data_t *base = data->base;
 	crt_filter_data_t *filter = data->active_filter_data;
@@ -314,21 +267,18 @@ static void crt_filter_render_composite(retro_effects_filter_data_t* data)
 		return;
 	}
 
-	base->output_texrender =
-		create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender(base->output_texrender);
 
 	if (filter->param_image_composite) {
 		gs_effect_set_texture(filter->param_image_composite, image);
 	}
 
 	if (filter->param_black_level_composite) {
-		gs_effect_set_float(filter->param_black_level_composite,
-				    filter->black_level);
+		gs_effect_set_float(filter->param_black_level_composite, filter->black_level);
 	}
 
 	if (filter->param_white_level_composite) {
-		gs_effect_set_float(filter->param_white_level_composite,
-				    filter->white_level);
+		gs_effect_set_float(filter->param_white_level_composite, filter->white_level);
 	}
 
 	if (filter->param_distort_composite) {
@@ -341,10 +291,8 @@ static void crt_filter_render_composite(retro_effects_filter_data_t* data)
 	struct dstr technique;
 	dstr_init_copy(&technique, "Draw");
 
-	if (gs_texrender_begin(base->output_texrender, base->width,
-			       base->height)) {
-		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height,
-			 -100.0f, 100.0f);
+	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
+		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect, technique.array))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
@@ -399,18 +347,13 @@ static void crt_load_effect(crt_filter_data_t *filter)
 	dstr_free(&shader_dstr);
 	bfree(shader_text);
 	if (filter->effect_crt == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load crt.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load crt.effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	} else {
-		size_t effect_count =
-			gs_effect_get_num_params(filter->effect_crt);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->effect_crt, effect_index);
+		size_t effect_count = gs_effect_get_num_params(filter->effect_crt);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_crt, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {
@@ -458,18 +401,13 @@ static void crt_composite_load_effect(crt_filter_data_t *filter)
 	dstr_free(&shader_dstr);
 	bfree(shader_text);
 	if (filter->effect_crt_composite == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load crt-composite.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load crt-composite.effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	} else {
-		size_t effect_count =
-			gs_effect_get_num_params(filter->effect_crt_composite);
-		for (size_t effect_index = 0; effect_index < effect_count;
-		     effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(
-				filter->effect_crt_composite, effect_index);
+		size_t effect_count = gs_effect_get_num_params(filter->effect_crt_composite);
+		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
+			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_crt_composite, effect_index);
 			struct gs_effect_param_info info;
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {

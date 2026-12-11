@@ -117,7 +117,14 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     target_link_libraries(test_audit_obs PRIVATE OBS::libobs m)
     target_link_options(test_audit_obs PRIVATE -Wl,--wrap=gs_blend_state_push -Wl,--wrap=gs_blend_state_pop)
-    foreach(case glitch zero wrap graphics shader)
+    foreach(
+      case
+      glitch
+      zero
+      wrap
+      graphics
+      shader
+    )
       add_test(
         NAME audit_${case}_obs
         COMMAND

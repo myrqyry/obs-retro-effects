@@ -43,16 +43,14 @@ bool add_source_to_list(void *data, obs_source_t *source)
 	const char *name = obs_source_get_name(source);
 	size_t count = obs_property_list_item_count(p);
 	size_t idx = 0;
-	while (idx < count &&
-	       strcmp(name, obs_property_list_item_string(p, idx)) > 0)
+	while (idx < count && strcmp(name, obs_property_list_item_string(p, idx)) > 0)
 		idx++;
 	obs_property_list_insert_string(p, idx, name, name);
 	return true;
 }
 
 // Loads the shader file at `effect_file_path` into *effect
-gs_effect_t *load_shader_effect(gs_effect_t *effect,
-				const char *effect_file_path)
+gs_effect_t *load_shader_effect(gs_effect_t *effect, const char *effect_file_path)
 {
 	if (effect != NULL) {
 		obs_enter_graphics();
@@ -74,10 +72,8 @@ gs_effect_t *load_shader_effect(gs_effect_t *effect,
 	bfree(shader_text);
 
 	if (effect == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load .effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)"
-							    : errors));
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load .effect file.  Errors:\n%s",
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
 		bfree(errors);
 	}
 
@@ -165,8 +161,7 @@ char *load_shader_from_file(const char *file_name)
 	return text;
 }
 
-void setting_visibility(const char *prop_name, bool visible,
-			obs_properties_t *props)
+void setting_visibility(const char *prop_name, bool visible, obs_properties_t *props)
 {
 	obs_property_t *p = obs_properties_get(props, prop_name);
 	obs_property_set_enabled(p, visible);
@@ -205,34 +200,25 @@ void get_input_source(base_filter_data_t *base)
 	};
 
 	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context),
-		OBS_COUNTOF(preferred_spaces), preferred_spaces);
+		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
 
-	const enum gs_color_format format =
-		gs_get_format_from_space(source_space);
+	const enum gs_color_format format = gs_get_format_from_space(source_space);
 
 	// Set up our input_texrender to catch the output texture.
-	base->input_texrender =
-		create_or_reset_texrender(base->input_texrender);
+	base->input_texrender = create_or_reset_texrender(base->input_texrender);
 
 	// Start the rendering process with our correct color space params,
 	// And set up your texrender to recieve the created texture.
-	if (obs_source_process_filter_begin_with_color_space(
-		    base->context, format, source_space,
-		    OBS_NO_DIRECT_RENDERING) &&
-	    gs_texrender_begin(base->input_texrender,
-			       base->width, base->height)) {
+	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
+							     OBS_NO_DIRECT_RENDERING) &&
+	    gs_texrender_begin(base->input_texrender, base->width, base->height)) {
 
 		set_blending_parameters();
-		gs_ortho(0.0f, (float)base->width, 0.0f,
-			 (float)base->height, -100.0f, 100.0f);
+		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		// The incoming source is pre-multiplied alpha, so use the
 		// OBS default effect "DrawAlphaDivide" technique to convert
 		// the colors back into non-pre-multiplied space.
-		obs_source_process_filter_tech_end(base->context,
-						   pass_through,
-						   base->width,
-						   base->height,
+		obs_source_process_filter_tech_end(base->context, pass_through, base->width, base->height,
 						   "DrawAlphaDivide");
 		gs_texrender_end(base->input_texrender);
 		gs_blend_state_pop();
@@ -249,28 +235,21 @@ void draw_output(retro_effects_filter_data_t *filter)
 	};
 
 	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(filter->base->context),
-		OBS_COUNTOF(preferred_spaces), preferred_spaces);
+		obs_filter_get_target(filter->base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
 
-	const enum gs_color_format format =
-		gs_get_format_from_space(source_space);
+	const enum gs_color_format format = gs_get_format_from_space(source_space);
 
-	if (!obs_source_process_filter_begin_with_color_space(
-		    filter->base->context, format, source_space,
-		    OBS_NO_DIRECT_RENDERING)) {
+	if (!obs_source_process_filter_begin_with_color_space(filter->base->context, format, source_space,
+							      OBS_NO_DIRECT_RENDERING)) {
 		return;
 	}
 
-	gs_texture_t *texture =
-		gs_texrender_get_texture(filter->base->output_texrender);
+	gs_texture_t *texture = gs_texrender_get_texture(filter->base->output_texrender);
 	gs_effect_t *pass_through = filter->base->output_effect;
 
 	if (filter->base->param_output_image) {
-		gs_effect_set_texture(filter->base->param_output_image,
-				      texture);
+		gs_effect_set_texture(filter->base->param_output_image, texture);
 	}
 
-	obs_source_process_filter_end(filter->base->context, pass_through,
-				      filter->base->width,
-				      filter->base->height);
+	obs_source_process_filter_end(filter->base->context, pass_through, filter->base->width, filter->base->height);
 }

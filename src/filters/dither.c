@@ -86,8 +86,8 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	filter->dither_type = (uint32_t)selected;
 	filter->color_steps = (uint32_t)obs_data_get_int(settings, "dither_color_steps");
 	int palette_id = (int)obs_data_get_int(settings, "dither_palette");
-	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_PICO8
-		? palette_id : RETRO_PALETTE_NONE;
+	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_PICO8 ? palette_id
+												  : RETRO_PALETTE_NONE;
 	filter->monochromatic = obs_data_get_bool(settings, "dither_mono");
 	filter->round_to_pixel = obs_data_get_bool(settings, "dither_round");
 	filter->contrast = (float)obs_data_get_double(settings, "dither_contrast") * 255.0f;
@@ -150,7 +150,8 @@ void dither_filter_properties(retro_effects_filter_data_t *data, obs_properties_
 				      32, 1);
 
 	obs_property_t *palette = obs_properties_add_list(props, "dither_palette",
-		obs_module_text("RetroEffects.Palette"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+							  obs_module_text("RetroEffects.Palette"), OBS_COMBO_TYPE_LIST,
+							  OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.None"), RETRO_PALETTE_NONE);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.DMG"), RETRO_PALETTE_DMG);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.CGA"), RETRO_PALETTE_CGA);
@@ -249,7 +250,8 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 	}
 	/* Palette mapping applies to GPU dithering. CPU diffusion retains its original
 	 * quantization; the palette selector is hidden for those modes. */
-	bool gpu_palette = filter->palette_id != RETRO_PALETTE_NONE &&
+	bool gpu_palette =
+		filter->palette_id != RETRO_PALETTE_NONE &&
 		!(filter->dither_type >= DITHER_TYPE_FLOYD && filter->dither_type <= DITHER_TYPE_SIERRA_LITE);
 	if (filter->param_palette_enabled)
 		gs_effect_set_float(filter->param_palette_enabled, gpu_palette ? 1.f : 0.f);
@@ -421,7 +423,7 @@ static bool dither_type_modified(obs_properties_t *props, obs_property_t *p, obs
 	setting_visibility("dither_round", !diffusion, props);
 	setting_visibility("dither_palette", !diffusion, props);
 	setting_visibility("dither_color_steps",
-		diffusion || obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_NONE, props);
+			   diffusion || obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_NONE, props);
 	obs_property_t *size = obs_properties_get(props, "dither_size");
 	if (size)
 		obs_property_int_set_limits(size, 1, 128, 1);
