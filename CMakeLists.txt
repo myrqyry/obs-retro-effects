@@ -110,6 +110,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       test_audit_obs
       tests/test-audit-obs.c
       src/filters/digital-glitch.c
+      src/filters/ntsc.c
       src/filters/codec.c
       src/blur/blur.c
       src/blur/gaussian-kernel.c
@@ -122,6 +123,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       glitch
       zero
       wrap
+      ntsc_timing
       graphics
       shader
     )

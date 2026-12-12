@@ -388,7 +388,7 @@ NTSC is a video broadcast standard used in North America and parts of South Amer
 
 The NTSC filter simulates encoding and decoding a source introducing adjustable artifacts commonly experienced on older analog TVs.  User adjustable parameters include:
 
-- Tuning Offset: simulates errors in tuning in an NTSC signal
+- Tuning Offset: simulates errors in tuning in an NTSC signal; vertical roll and recovery are consistent across canvas frame rates (60 FPS reference).
 - Luma noise: adds static noise to the NTSC luma signal
 - Luma banding: adjustable size, strength and luma band/ring count.
 - Chroma bleed size, steps and strength

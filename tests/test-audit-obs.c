@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "../src/filters/digital-glitch.h"
+#include "../src/filters/ntsc.h"
 #include "../src/blur/blur.h"
 #include "../src/filters/codec.h"
 
@@ -246,6 +247,33 @@ static void shader_test(void)
 	CHECK(chdir(cwd) == 0);
 	rmdir(tmp);
 }
+static void ntsc_timing_test(void)
+{
+	base_filter_data_t base = {.width = 1920, .height = 1080};
+	ntsc_filter_data_t states[3] = {0};
+	const int rates[] = {30, 60, 120};
+	for (size_t i = 0; i < 3; ++i) {
+		states[i].tuning_offset = 24.f;
+		retro_effects_filter_data_t data = {.base = &base, .active_filter_data = &states[i]};
+		for (int frame = 0; frame < rates[i]; ++frame)
+			ntsc_filter_video_tick(&data, 1.f / rates[i]);
+		CHECK(fabsf(states[i].y_offset - 712.8f) < .01f);
+		states[i].tuning_offset = 0.f;
+		for (int frame = 0; frame < rates[i] / 10; ++frame)
+			ntsc_filter_video_tick(&data, 1.f / rates[i]);
+		CHECK(fabsf(states[i].y_offset - 712.8f * powf(1.8f, -6.f)) < .01f);
+		const float offset = states[i].y_offset, elapsed = states[i].elapsed_time;
+		ntsc_filter_video_tick(&data, NAN);
+		ntsc_filter_video_tick(&data, -1.f);
+		CHECK(states[i].y_offset == offset && states[i].elapsed_time == elapsed);
+		base.height = 0;
+		states[i].tuning_offset = 24.f;
+		ntsc_filter_video_tick(&data, 1.f / rates[i]);
+		CHECK(isfinite(states[i].y_offset));
+		base.height = 1080;
+	}
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 4)
@@ -272,6 +300,8 @@ int main(int argc, char **argv)
 		glitch_test(true, false);
 	if (!strcmp(argv[3], "wrap"))
 		glitch_test(false, true);
+	if (!strcmp(argv[3], "ntsc_timing"))
+		ntsc_timing_test();
 	if (!strcmp(argv[3], "graphics"))
 		graphics_test();
 	if (!strcmp(argv[3], "shader"))

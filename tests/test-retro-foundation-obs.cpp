@@ -388,6 +388,33 @@ int main(int argc, char **argv)
 	obs_source_filter_remove(input, filter);
 	obs_source_release(filter);
 
+	// NTSC must decode its encoded signal rather than treating RGB as YIQ.
+	auto *ntsc_settings = obs_data_create();
+	obs_data_set_int(ntsc_settings, "filter_type", 7);
+	obs_data_set_double(ntsc_settings, "ntsc_tuning_offset", 0);
+	obs_data_set_double(ntsc_settings, "ntsc_luma_band_strength", 0);
+	obs_data_set_double(ntsc_settings, "ntsc_chroma_bleed_strength", 0);
+	obs_data_set_double(ntsc_settings, "ntsc_dot_crawl_amount", 0);
+	auto *ntsc = obs_source_create("obs_retro_effects_filter", "retro-ntsc-roundtrip", ntsc_settings, nullptr);
+	obs_data_release(ntsc_settings);
+	if (!ntsc)
+		return 9;
+	obs_source_filter_add(input, ntsc);
+	set_video_color(224, 32, 64);
+	settle();
+	std::vector<uint8_t> ntsc_frame;
+	bool ntsc_ok = render_pixels(input, ntsc_frame) && pixel_is(ntsc_frame, 0xe02040);
+	ntsc_settings = obs_source_get_settings(ntsc);
+	obs_data_set_double(ntsc_settings, "ntsc_saturation", 0);
+	obs_source_update(ntsc, ntsc_settings);
+	obs_data_release(ntsc_settings);
+	settle();
+	ntsc_ok &= render_pixels(input, ntsc_frame) && pixel_is(ntsc_frame, 0x5d5d5d);
+	printf("NTSC_SIGNAL_ROUNDTRIP=%d\n", int(ntsc_ok));
+	passed &= ntsc_ok;
+	obs_source_filter_remove(input, ntsc);
+	obs_source_release(ntsc);
+
 	// Exercise the loaded plugin, not just the separately linked audit helpers.
 	auto *glitch_settings = obs_data_create();
 	obs_data_set_int(glitch_settings, "filter_type", 14);

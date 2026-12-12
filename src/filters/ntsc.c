@@ -206,19 +206,25 @@ void ntsc_filter_video_tick(retro_effects_filter_data_t *data, float seconds)
 {
 	ntsc_filter_data_t *filter = data->active_filter_data;
 
-	float height = (float)data->base->height * 1.10f;
-	if (filter->tuning_offset <= 20.0f) {
-		filter->y_offset = floorf(filter->y_offset / 1.8f);
-	} else {
-		float y_increment = (filter->tuning_offset - 20.0f) * ((height) / 400.0f);
-		filter->y_offset += y_increment;
-		filter->y_offset = fmodf(filter->y_offset, height);
+	if (!isfinite(seconds) || seconds <= 0.f)
+		return;
+
+	const double height = (double)data->base->height * 1.10;
+	// Preserve the original 60 Hz roll speed and recovery time at any FPS.
+	const double frames = (double)seconds * 60.0;
+	if (height <= 0.0 || !isfinite(filter->y_offset)) {
+		filter->y_offset = 0.f;
+	} else if (filter->tuning_offset <= 20.f) {
+		filter->y_offset = (float)(filter->y_offset * pow(1.8, -frames));
+		if (filter->y_offset < 1.f)
+			filter->y_offset = 0.f;
+	} else if (isfinite(filter->tuning_offset)) {
+		const double increment = (filter->tuning_offset - 20.0) * height / 400.0 * frames;
+		filter->y_offset = (float)fmod(filter->y_offset + increment, height);
 	}
 
-	filter->elapsed_time += seconds;
-
-	// Reset elapsed time if it gets too high to avoid floating point precision issues in the shader.
-	filter->elapsed_time = filter->elapsed_time > 1.0e6f ? 0.0f : filter->elapsed_time;
+	const double elapsed = (double)filter->elapsed_time + seconds;
+	filter->elapsed_time = isfinite(elapsed) && elapsed <= 1.0e6 ? (float)elapsed : 0.f;
 }
 
 void ntsc_filter_video_render(retro_effects_filter_data_t *data)
@@ -355,7 +361,7 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
 		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
 		while (gs_effect_loop(effect_decode, technique.array))
-			gs_draw_sprite(image, 0, base->width, base->height);
+			gs_draw_sprite(image_encoded, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
 	}
 	dstr_free(&technique);
