@@ -187,8 +187,15 @@ void texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest)
 	gs_blend_state_pop();
 }
 
+void skip_filter_frame(base_filter_data_t *base)
+{
+	base->skipped = true;
+	obs_source_skip_video_filter(base->context);
+}
+
 void get_input_source(base_filter_data_t *base)
 {
+	base->input_texture_generated = false;
 	// Use the OBS default effect file as our effect.
 	gs_effect_t *pass_through = obs_get_base_effect(OBS_EFFECT_DEFAULT);
 

@@ -235,6 +235,45 @@ int main(int argc, char **argv)
 	       visible);
 	passed &= sawtooth_works;
 
+	// An unavailable effect must bypass every draw, including subsequent renders in the same tick.
+	set_video_color(42, 112, 201);
+	new_settings = obs_source_get_settings(filter);
+	obs_data_set_int(new_settings, "filter_type", 9);
+	obs_data_set_int(new_settings, "matrix_char_set", 0);
+	obs_data_set_string(new_settings, "matrix_rain_texture", "");
+	obs_source_update(filter, new_settings);
+	obs_data_release(new_settings);
+	settle();
+	std::vector<uint8_t> bypass;
+	bool bypass_ok = true;
+	for (int i = 0; i < 3; ++i) {
+		bypass_ok &= render_pixels(input, bypass) && pixel_is(bypass, 0x2a70c9);
+	}
+	printf("MATRIX_MISSING_ATLAS_BYPASS=%d\n", int(bypass_ok));
+	passed &= bypass_ok;
+	set_video_color(255, 255, 255);
+
+	// Allocate, reuse and release the shared bloom resources across live switches.
+	bool bloom_switch_ok = true;
+	for (int mode : {12, 6, 13, 12}) {
+		new_settings = obs_source_get_settings(filter);
+		obs_data_set_int(new_settings, "filter_type", mode);
+		obs_data_set_double(new_settings, "bloom_threshold", 0);
+		obs_data_set_double(new_settings, "bloom_intensity", 50);
+		obs_data_set_double(new_settings, "crt_bloom_intensity", 50);
+		obs_source_update(filter, new_settings);
+		obs_data_release(new_settings);
+		settle();
+		std::vector<uint8_t> frame;
+		bool rendered = render_pixels(input, frame);
+		size_t visible = 0;
+		for (size_t i = 0; i + 3 < frame.size(); i += 4)
+			visible += frame[i + 3] > 200 && frame[i] > 10;
+		bloom_switch_ok &= rendered && visible > W * H / 4;
+	}
+	printf("BLOOM_RESOURCE_SWITCH=%d\n", int(bloom_switch_ok));
+	passed &= bloom_switch_ok;
+
 	// Exercise source-map target reuse, switching to passthrough and back.
 	new_settings = obs_source_get_settings(filter);
 	obs_data_set_int(new_settings, "filter_type", 4);

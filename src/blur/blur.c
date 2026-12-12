@@ -17,6 +17,8 @@ void blur_create(retro_effects_filter_data_t *filter)
 
 void blur_destroy(retro_effects_filter_data_t *filter)
 {
+	if (!filter->blur_data)
+		return;
 
 	obs_enter_graphics();
 	if (filter->blur_data->gaussian_effect) {

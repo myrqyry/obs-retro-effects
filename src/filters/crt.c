@@ -156,10 +156,12 @@ void crt_filter_video_render(retro_effects_filter_data_t *data)
 	crt_filter_data_t *filter = data->active_filter_data;
 	if (filter->loading_effect) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 	crt_filter_render_crt_mask(data);
+	if (base->skipped)
+		return;
 	//crt_filter_render_blur(data);
 	if (filter->bloom_intensity > 0.00001)
 		crt_filter_render_bloom(data);
@@ -194,7 +196,7 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t *data)
 	get_input_source(base);
 	if (!base->input_texture_generated) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 

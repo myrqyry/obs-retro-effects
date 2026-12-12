@@ -22,6 +22,7 @@ struct base_filter_data {
 	gs_eparam_t *param_output_image;
 
 	bool rendered;
+	bool skipped;
 	bool rendering;
 
 	uint32_t active_filter;

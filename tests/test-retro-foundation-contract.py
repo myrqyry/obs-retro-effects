@@ -13,6 +13,15 @@ class RetroFoundationContract(unittest.TestCase):
     def test_bloom_allocates_its_own_struct(self):
         self.assertIn("bzalloc(sizeof(bloom_data_t))", source("src/blur/bloom.c"))
 
+    def test_blur_and_bloom_are_not_created_for_every_filter(self):
+        c = source("src/obs-retro-effects-filter.c")
+        create = c.split("static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *source)\n{", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("blur_create(filter)", create)
+        self.assertNotIn("bloom_create(filter)", create)
+        for name in ("blur", "bloom"):
+            destroy = source(f"src/blur/{name}.c").split(f"void {name}_destroy(", 1)[1].split("\n}", 1)[0]
+            self.assertIn(f"if (!filter->{name}_data)", destroy)
+
     def test_vhs_wrinkle_default_and_unset_match_live_key(self):
         c = source("src/filters/vhs.c")
         self.assertIn('obs_data_set_default_double(settings, "vhs_wrinkle_occurrence", 10.0)', c)

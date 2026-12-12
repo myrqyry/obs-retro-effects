@@ -74,3 +74,19 @@ checks for automatic/custom thresholds and an actual SDR color scaling
 round trip (45,125,215,255 preserved exactly on Linux OpenGL). Replaced
 the speculative comments with the verified behavior; no codec logic
 changed. No hook bypass. This test does not qualify HDR or other backends.
+
+## Shared render lifecycle — 2026-12-11
+
+- E-31: a live switch from scanlines to Matrix Rain with no custom atlas
+  reproduced stale output (including repeated rendering). All explicit effect
+  bypass paths now mark the frame skipped, suppress the shared output pass,
+  and repeat passthrough on subsequent renders. CRT stops its remaining passes
+  after a skipped mask. Input capture clears the previous success flag.
+- E-22: shared Gaussian blur/bloom is allocated only for CRT, Matrix Rain,
+  and Bloom. It is retained across switches among these effects, released
+  otherwise, and teardown tolerates an absent resource.
+- Linux OpenGL (Xvfb/llvmpipe): codec-enabled 31/31, codec-disabled 19/19.
+  Native tests cover missing-atlas passthrough, Bloom/CRT/Scanlines/Bloom
+  switching, and existing Matrix Rain rendering. Allocation routing is
+  additionally checked by a source contract; no GPU timing or VRAM benchmark
+  was performed. Windows/macOS verification remains outstanding.

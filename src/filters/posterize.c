@@ -149,7 +149,7 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 	get_input_source(base);
 	if (!base->input_texture_generated) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 
@@ -251,7 +251,7 @@ void posterize_filter_video_render(retro_effects_filter_data_t *data)
 	if (filter->technique == POSTERIZE_HARDWARE_PALETTE) {
 		if (!filter->param_palette_primary ||
 		    !retro_palette_gpu_ensure(&filter->palette_gpu, filter->palette_id)) {
-			obs_source_skip_video_filter(base->context);
+			skip_filter_frame(base);
 			return;
 		}
 		gs_effect_set_texture(filter->param_palette_primary, filter->palette_gpu.primary);

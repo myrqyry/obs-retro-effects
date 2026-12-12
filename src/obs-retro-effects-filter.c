@@ -56,9 +56,6 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 	filter->frames_skipped = 0;
 	filter->initial_load = true;
 
-	blur_create(filter);
-	bloom_create(filter);
-
 	load_output_effect(filter);
 	obs_source_update(source, settings);
 	filter->base->effect_hotkeys = effect_hotkeys_register(source);
@@ -87,8 +84,8 @@ static void retro_effects_filter_destroy(void *data)
 	/* OBS can destroy an instance before its first deferred update. */
 	if (filter->filter_destroy)
 		filter->filter_destroy(filter);
-	blur_destroy(filter);
 	bloom_destroy(filter);
+	blur_destroy(filter);
 
 	bfree(filter->base);
 	bfree(filter);
@@ -131,21 +128,27 @@ static void retro_effects_filter_video_render(void *data, gs_effect_t *effect)
 	UNUSED_PARAMETER(effect);
 	retro_effects_filter_data_t *filter = data;
 
-	if (filter->base->rendered) {
-		draw_output(filter);
+	base_filter_data_t *base = filter->base;
+	if (base->rendered) {
+		if (base->skipped)
+			obs_source_skip_video_filter(base->context);
+		else
+			draw_output(filter);
 		return;
 	}
 
-	filter->base->rendering = true;
+	base->rendering = true;
+	base->skipped = false;
 
-	if (filter->filter_video_render) {
+	if (filter->filter_video_render)
 		filter->filter_video_render(filter);
-	}
+	else
+		skip_filter_frame(base);
 
-	// 3. Draw result (filter->output_texrender) to source
-	draw_output(filter);
-	filter->base->rendered = true;
-	filter->base->rendering = false;
+	if (!base->skipped)
+		draw_output(filter);
+	base->rendered = true;
+	base->rendering = false;
 }
 
 static obs_properties_t *retro_effects_filter_properties(void *data)
@@ -210,6 +213,20 @@ static void load_filter(retro_effects_filter_data_t *filter, int old_type)
 		if (filter->filter_destroy) {
 			filter->filter_destroy(filter);
 		}
+	}
+	// Only these effects use the shared bloom/blur pipeline. Keep it across
+	// switches between them, and release it when switching to another effect.
+	const bool needs_bloom = filter->active_filter == RETRO_FILTER_CRT ||
+				 filter->active_filter == RETRO_FILTER_MATRIX_RAIN ||
+				 filter->active_filter == RETRO_FILTER_BLOOM;
+	if (needs_bloom) {
+		if (!filter->blur_data)
+			blur_create(filter);
+		if (!filter->bloom_data)
+			bloom_create(filter);
+	} else {
+		bloom_destroy(filter);
+		blur_destroy(filter);
 	}
 	// load in new data object.
 	switch (filter->active_filter) {

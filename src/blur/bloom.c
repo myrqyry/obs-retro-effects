@@ -18,6 +18,8 @@ void bloom_create(retro_effects_filter_data_t *filter)
 
 void bloom_destroy(retro_effects_filter_data_t *filter)
 {
+	if (!filter->bloom_data)
+		return;
 
 	obs_enter_graphics();
 	if (filter->bloom_data->brightness_threshold_effect) {

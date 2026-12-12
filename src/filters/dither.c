@@ -193,7 +193,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 
@@ -243,7 +243,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 		}
 		if (!filter->blue_noise_mask || !filter->param_blue_noise_mask) {
 			blog(LOG_WARNING, "[obs-retro-effects] Real blue-noise mask unavailable, skipping filter");
-			obs_source_skip_video_filter(base->context);
+			skip_filter_frame(base);
 			return;
 		}
 		gs_effect_set_texture(filter->param_blue_noise_mask, filter->blue_noise_mask);
@@ -258,7 +258,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 	if (gpu_palette) {
 		if (!filter->param_palette_primary || !filter->param_palette_second ||
 		    !retro_palette_gpu_ensure(&filter->palette_gpu, filter->palette_id)) {
-			obs_source_skip_video_filter(base->context);
+			skip_filter_frame(base);
 			return;
 		}
 		gs_effect_set_texture(filter->param_palette_primary, filter->palette_gpu.primary);
@@ -266,7 +266,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 	}
 	if (filter->dither_type >= DITHER_TYPE_FLOYD && filter->dither_type <= DITHER_TYPE_SIERRA_LITE) {
 		if (!dither_cpu_render(filter, base, image, effect))
-			obs_source_skip_video_filter(base->context);
+			skip_filter_frame(base);
 		return;
 	}
 	if (filter->param_diffusion_prepass)

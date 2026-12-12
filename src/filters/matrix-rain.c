@@ -298,7 +298,7 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 
@@ -312,7 +312,7 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 
 	if (!effect || !image || !filter->font_texture || filter->font_num_chars < 1.0f || !filter->param_font_image) {
 		base->rendering = false;
-		obs_source_skip_video_filter(base->context);
+		skip_filter_frame(base);
 		return;
 	}
 
