@@ -210,3 +210,21 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   Matching is approximate on a 32-cubed LUT; no hardware latency or
   Windows/macOS qualification. Previously ignored saved CPU palettes now
   take effect; No Palette restores prior behavior.
+
+## Effect preset library — 2026-12-11
+
+- E-03: ten curated bundled JSON looks, named user Save/Load/Delete in
+  the module config directory, and portable JSON import/export.
+  Uses libobs serialization and current effect property definitions for
+  scalar validation; local paths and source bindings excluded. Same-effect
+  application only, unlike the report's proposed automatic type switch.
+- Native property-button tests first failed without the feature, then
+  passed: static scanline export/import and fresh-instance saved look
+  render equivalence, duplicate rejection, deletion, malformed/wrong-
+  schema/effect/type/range/list/unknown-key rejection, all 15 fresh
+  effect exports and all 10 built-in loads. The fresh render test
+  freezes animation from creation; runtime phase is not a preset value.
+- Linux codec-enabled 34/34 and codec-disabled 21/21. No GUI visual
+  inspection, Windows/macOS qualification or multi-process concurrent
+  library editing test. Built-ins are starting points, not complete
+  calibrated hardware profiles.

@@ -87,6 +87,28 @@ not changes from other local OBS installations.
 These are not complete recreations of particular cameras, VCR firmware,
 analog signals, or historical file/container formats.
 
+## Effect presets
+
+Choose the effect first, then open **Effect presets** in its filter properties.
+
+- **Built-in look:** choose one of ten bundled starting points and click Apply.
+  These are artistic starting points, not calibrated hardware emulations.
+- **Saved looks:** name the current look and click Save new look. Load or delete
+  a selected saved look; duplicate names within an effect are rejected.
+  The user library lives in the OBS module config directory as `presets.json`.
+- **Import/Export:** choose a local JSON file and explicitly click Import or
+  Export. Import validates schema version, effect identity, and parameter
+  types/ranges/list values before applying any settings.
+
+Presets carry portable scalar controls, including effect mix and the bloom
+algorithm where applicable. Local paths (including custom palette/font files)
+and scene/source bindings are deliberately excluded and must be configured
+locally. Presets merge into the selected effect; built-in looks override the
+listed controls, not every possible control. Preset application does not
+switch effect types or serialize internal animation history. JSON documents
+are limited to 64 KiB and the named library to 128 entries. Built-ins remain
+read-only; user saves use OBS's safe JSON file replacement.
+
 ## Building and testing
 
 [Build checks](https://github.com/myrqyry/obs-retro-effects/actions) ·

@@ -1,6 +1,7 @@
 #include "obs-retro-effects-filter.h"
 #include <math.h>
 #include "effect-hotkeys.h"
+#include "effect-presets.h"
 #include "obs-retro-effects.h"
 #include "filters/analog-glitch.h"
 #include "filters/frame-skip.h"
@@ -207,6 +208,7 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 		filter->filter_properties(filter, props);
 	}
 
+	retro_preset_add_properties(props, filter->base->context, filter->active_filter);
 	return props;
 }
 

@@ -1,0 +1,145 @@
+{
+  "presets": [
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 13,
+      "name": "Arcade Scanline Cabinet",
+      "settings": {
+        "retro_wet_mix": 100,
+        "scanlines_profile": 1,
+        "scanlines_period": 4,
+        "scanlines_speed": 0,
+        "scanlines_intensity": 65
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 13,
+      "name": "Soft CRT Scanlines",
+      "settings": {
+        "retro_wet_mix": 100,
+        "scanlines_profile": 0,
+        "scanlines_period": 6,
+        "scanlines_speed": 0,
+        "scanlines_intensity": 30
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 5,
+      "name": "Game Boy DMG",
+      "settings": {
+        "retro_wet_mix": 100,
+        "dither_type": 1,
+        "dither_size": 3,
+        "dither_palette": 1,
+        "dither_palette_metric": 1,
+        "dither_mono": true
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 5,
+      "name": "CGA Desktop",
+      "settings": {
+        "retro_wet_mix": 100,
+        "dither_type": 1,
+        "dither_size": 2,
+        "dither_palette": 2,
+        "dither_palette_metric": 0,
+        "dither_mono": false
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 5,
+      "name": "Pocket LCD",
+      "settings": {
+        "retro_wet_mix": 100,
+        "dither_type": 6,
+        "dither_size": 3,
+        "dither_palette": 4,
+        "dither_palette_metric": 1,
+        "dither_mono": true
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 4,
+      "name": "PICO-8 Pixel Art",
+      "settings": {
+        "retro_wet_mix": 100,
+        "posterize_technique": 3,
+        "posterize_palette": 3,
+        "posterize_palette_metric": 1
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 6,
+      "name": "Studio Monitor",
+      "settings": {
+        "retro_wet_mix": 100,
+        "crt_phosphor_type": 17,
+        "crt_mask_intensity": 40,
+        "crt_bloom": 3,
+        "crt_bloom_intensity": 30,
+        "crt_corner_radius": 0,
+        "crt_barrel_distort": 0,
+        "crt_vignette": 5,
+        "crt_black_level": 10,
+        "crt_white_level": 240,
+        "retro_bloom_algorithm": 0
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 11,
+      "name": "Home VHS",
+      "settings": {
+        "retro_wet_mix": 100,
+        "vhs_wrinkle_occurrence": 20,
+        "vhs_wrinkle_size": 5,
+        "vhs_pop_lines_amount": 15
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 7,
+      "name": "Composite TV",
+      "settings": {
+        "retro_wet_mix": 100,
+        "ntsc_tuning_offset": 1,
+        "ntsc_luma_noise": 2,
+        "ntsc_luma_band_size": 12,
+        "ntsc_luma_band_strength": 60,
+        "ntsc_chroma_bleed_size": 14,
+        "ntsc_chroma_bleed_strength": 80,
+        "ntsc_chroma_bleed_steps": 15,
+        "ntsc_dot_crawl_amount": 60
+      }
+    },
+    {
+      "format": "obs-retro-effects",
+      "version": 1,
+      "effect": 12,
+      "name": "Soft Neon Bloom",
+      "settings": {
+        "retro_wet_mix": 100,
+        "bloom_size": 20,
+        "bloom_threshold": 60,
+        "bloom_intensity": 70,
+        "retro_bloom_algorithm": 1
+      }
+    }
+  ]
+}

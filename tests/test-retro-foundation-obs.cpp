@@ -10,6 +10,8 @@
 #include <cmath>
 #include <algorithm>
 #include <unistd.h>
+#include <string>
+#include <util/bmem.h>
 
 static constexpr int W = 160, H = 120;
 struct TestInput {
@@ -132,7 +134,10 @@ int main(int argc, char **argv)
 	if (argc != 3)
 		return 2;
 	setbuf(stdout, nullptr);
-	if (!obs_startup("en-US", nullptr, nullptr))
+	char config_path[] = "/tmp/retro-preset-config-XXXXXX";
+	if (!mkdtemp(config_path))
+		return 2;
+	if (!obs_startup("en-US", config_path, nullptr))
 		return 3;
 	obs_video_info info{};
 	info.graphics_module = "libobs-opengl";
@@ -630,6 +635,193 @@ int main(int argc, char **argv)
 	passed &= cpu_ok;
 	obs_source_filter_remove(input, filter);
 	obs_source_release(filter);
+
+	// Presets are actual property-button actions on a real loaded source.
+	char preset_path[] = "/tmp/retro-preset-test-XXXXXX";
+	int preset_fd = mkstemp(preset_path);
+	bool preset_ok = preset_fd >= 0;
+	if (preset_fd >= 0)
+		close(preset_fd);
+	auto *preset_settings = obs_data_create();
+	obs_data_set_int(preset_settings, "filter_type", 13);
+	obs_data_set_double(preset_settings, "scanlines_intensity", 23);
+	obs_data_set_double(preset_settings, "scanlines_period", 17);
+	obs_data_set_double(preset_settings, "scanlines_speed", 0);
+	obs_data_set_double(preset_settings, "retro_wet_mix", 74);
+	obs_data_set_double(preset_settings, "crt_bloom", 87);
+	obs_data_set_string(preset_settings, "retro_preset_export_path", preset_path);
+	obs_data_set_string(preset_settings, "retro_preset_import_path", preset_path);
+	auto *preset_filter = obs_source_create("obs_retro_effects_filter", "retro-preset", preset_settings, nullptr);
+	obs_data_release(preset_settings);
+	if (!preset_filter)
+		return 19;
+	obs_source_filter_add(input, preset_filter);
+	settle();
+	auto click_preset = [&](const char *name) {
+		auto *props = obs_source_properties(preset_filter);
+		auto *button = props ? obs_properties_get(props, name) : nullptr;
+		bool ok = button && obs_property_get_type(button) == OBS_PROPERTY_BUTTON;
+		if (ok)
+			obs_property_button_clicked(button, preset_filter);
+		if (props)
+			obs_properties_destroy(props);
+		settle();
+		return ok;
+	};
+	std::vector<uint8_t> before_preset, after_preset;
+	set_video_color(255, 255, 255);
+	settle();
+	preset_ok &= render_pixels(input, before_preset);
+	preset_ok &= click_preset("retro_preset_export");
+	auto *saved = obs_data_create_from_json_file(preset_path);
+	auto *payload = saved ? obs_data_get_obj(saved, "settings") : nullptr;
+	preset_ok &= saved && payload && obs_data_get_int(saved, "version") == 1 &&
+		     obs_data_get_int(saved, "effect") == 13 &&
+		     obs_data_get_double(payload, "scanlines_intensity") == 23 &&
+		     !obs_data_has_user_value(payload, "crt_bloom") &&
+		     !obs_data_has_user_value(payload, "retro_preset_export_path");
+	if (payload)
+		obs_data_release(payload);
+	if (saved)
+		obs_data_release(saved);
+	auto *mutated = obs_source_get_settings(preset_filter);
+	obs_data_set_double(mutated, "scanlines_intensity", 90);
+	obs_data_set_double(mutated, "retro_wet_mix", 100);
+	obs_source_update(preset_filter, mutated);
+	obs_data_release(mutated);
+	settle();
+	preset_ok &= click_preset("retro_preset_import");
+	auto *preset_restored = obs_source_get_settings(preset_filter);
+	preset_ok &= obs_data_get_double(preset_restored, "scanlines_intensity") == 23 &&
+		     obs_data_get_double(preset_restored, "retro_wet_mix") == 74 &&
+		     obs_data_get_double(preset_restored, "crt_bloom") == 87;
+	obs_data_release(preset_restored);
+	preset_ok &= render_pixels(input, after_preset) && before_preset == after_preset;
+	// Wrong effect, wrong value type, unknown key, and malformed JSON cannot mutate the source.
+	for (const char *bad :
+	     {"{\"format\":\"obs-retro-effects\",\"version\":1,\"effect\":6,\"settings\":{\"retro_wet_mix\":0}}",
+	      "{\"format\":\"obs-retro-effects\",\"version\":1,\"effect\":13,\"settings\":{\"scanlines_intensity\":\"oops\"}}",
+	      "{\"format\":\"obs-retro-effects\",\"version\":1,\"effect\":13,\"settings\":{\"retro_wet_mix\":0,\"crt_bloom\":0}}",
+	      "{\"format\":\"obs-retro-effects\",\"version\":2,\"effect\":13,\"settings\":{\"retro_wet_mix\":0}}",
+	      "{\"format\":\"obs-retro-effects\",\"version\":1,\"effect\":13,\"settings\":{\"scanlines_period\":0}}",
+	      "{\"format\":\"obs-retro-effects\",\"version\":1,\"effect\":13,\"settings\":{\"scanlines_profile\":999}}",
+	      "{not json"}) {
+		FILE *f = fopen(preset_path, "wb");
+		if (!f) {
+			preset_ok = false;
+			break;
+		}
+		fputs(bad, f);
+		fclose(f);
+		preset_ok &= click_preset("retro_preset_import");
+		auto *after = obs_source_get_settings(preset_filter);
+		preset_ok &= obs_data_get_double(after, "scanlines_intensity") == 23 &&
+			     obs_data_get_double(after, "retro_wet_mix") == 74 &&
+			     obs_data_get_double(after, "crt_bloom") == 87;
+		obs_data_release(after);
+	}
+	// Save into an isolated module config directory, load onto a fresh
+	// instance, reject duplicate names, and delete only the chosen user entry.
+	auto *named_settings = obs_source_get_settings(preset_filter);
+	obs_data_set_string(named_settings, "retro_preset_name", "Native roundtrip");
+	obs_source_update(preset_filter, named_settings);
+	obs_data_release(named_settings);
+	settle();
+	preset_ok &= click_preset("retro_preset_save_user");
+	char *library_file = obs_module_get_config_path(module, "presets.json");
+	auto count_library = [&]() {
+		auto *doc = obs_data_create_from_json_file(library_file);
+		auto *entries = doc ? obs_data_get_array(doc, "presets") : nullptr;
+		size_t count = entries ? obs_data_array_count(entries) : size_t(-1);
+		if (entries)
+			obs_data_array_release(entries);
+		if (doc)
+			obs_data_release(doc);
+		return count;
+	};
+	preset_ok &= count_library() == 1;
+	preset_ok &= click_preset("retro_preset_save_user") && count_library() == 1;
+	obs_source_filter_remove(input, preset_filter);
+	obs_source_release(preset_filter);
+	named_settings = obs_data_create();
+	obs_data_set_int(named_settings, "filter_type", 13);
+	obs_data_set_string(named_settings, "retro_preset_user", "Native roundtrip");
+	// Freeze the initial phase so the comparison measures saved settings, not elapsed animation.
+	obs_data_set_double(named_settings, "scanlines_speed", 0);
+	preset_filter = obs_source_create("obs_retro_effects_filter", "preset-fresh", named_settings, nullptr);
+	obs_data_release(named_settings);
+	if (!preset_filter)
+		return 20;
+	obs_source_filter_add(input, preset_filter);
+	settle();
+	preset_ok &= click_preset("retro_preset_load_user");
+	preset_ok &= render_pixels(input, after_preset) && after_preset == before_preset;
+	preset_ok &= click_preset("retro_preset_delete_user") && count_library() == 0;
+	unlink(library_file);
+	bfree(library_file);
+	char *library_dir = obs_module_get_config_path(module, "");
+	rmdir(library_dir);
+	bfree(library_dir);
+	rmdir(config_path);
+	unlink(preset_path);
+	obs_source_filter_remove(input, preset_filter);
+	obs_source_release(preset_filter);
+	printf("RETRO_PRESET_ROUNDTRIP_REJECT=%d\n", int(preset_ok));
+	passed &= preset_ok;
+
+	// Every effect's fresh defaults must export a portable preset.
+	bool all_presets = true;
+	size_t builtin_count = 0;
+	for (int mode = 1; mode <= 15; ++mode) {
+		auto *values = obs_data_create();
+		obs_data_set_int(values, "filter_type", mode);
+		obs_data_set_string(values, "retro_preset_export_path", preset_path);
+		auto *effect_source = obs_source_create("obs_retro_effects_filter", "preset-defaults", values, nullptr);
+		obs_data_release(values);
+		if (!effect_source) {
+			all_presets = false;
+			continue;
+		}
+		obs_source_filter_add(input, effect_source);
+		settle();
+		auto *props = obs_source_properties(effect_source);
+		auto *button = props ? obs_properties_get(props, "retro_preset_export") : nullptr;
+		if (button)
+			obs_property_button_clicked(button, effect_source);
+		auto *doc = obs_data_create_from_json_file(preset_path);
+		bool exported = doc && obs_data_get_int(doc, "effect") == mode;
+		printf("PRESET_DEFAULT_EFFECT_%d=%d\n", mode, int(exported));
+		all_presets &= exported;
+		auto *list = props ? obs_properties_get(props, "retro_preset_builtin") : nullptr;
+		auto *apply = props ? obs_properties_get(props, "retro_preset_load_builtin") : nullptr;
+		if (list && apply) {
+			for (size_t n = 1; n < obs_property_list_item_count(list); ++n) {
+				auto *select = obs_source_get_settings(effect_source);
+				obs_data_set_string(select, "retro_preset_builtin",
+						    obs_property_list_item_string(list, n));
+				obs_source_update(effect_source, select);
+				obs_data_release(select);
+				settle();
+				obs_property_button_clicked(apply, effect_source);
+				settle();
+				auto *status = obs_properties_get(props, "retro_preset_status");
+				bool applied = status && obs_property_text_info_type(status) == OBS_TEXT_INFO_NORMAL &&
+					       !strcmp(obs_property_description(status), "Preset imported.");
+				printf("PRESET_BUILTIN_%s=%d\n", obs_property_list_item_string(list, n), int(applied));
+				all_presets &= applied;
+				++builtin_count;
+			}
+		}
+
+		if (doc)
+			obs_data_release(doc);
+		if (props)
+			obs_properties_destroy(props);
+		unlink(preset_path);
+		obs_source_filter_remove(input, effect_source);
+		obs_source_release(effect_source);
+	}
+	passed &= all_presets && builtin_count == 10;
 
 	// NTSC must decode its encoded signal rather than treating RGB as YIQ.
 	auto *ntsc_settings = obs_data_create();
