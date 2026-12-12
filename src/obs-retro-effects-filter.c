@@ -122,6 +122,9 @@ static void retro_effects_filter_update(void *data, obs_data_t *settings)
 		obs_source_update_properties(filter->base->context);
 	}
 
+	if (filter->bloom_data)
+		filter->bloom_data->use_kawase = obs_data_get_int(settings, "retro_bloom_algorithm") == 1;
+
 	if (filter->filter_update) {
 		filter->filter_update(filter, settings);
 	}
@@ -191,6 +194,14 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 	obs_property_t *mix = obs_properties_add_float_slider(props, "retro_wet_mix",
 							      obs_module_text("RetroEffects.WetMix"), 0., 100., 0.1);
 	obs_property_float_set_suffix(mix, "%");
+
+	if (filter->bloom_data) {
+		obs_property_t *algorithm = obs_properties_add_list(props, "retro_bloom_algorithm",
+								    obs_module_text("RetroEffects.Bloom.Algorithm"),
+								    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+		obs_property_list_add_int(algorithm, obs_module_text("RetroEffects.Bloom.Gaussian"), 0);
+		obs_property_list_add_int(algorithm, obs_module_text("RetroEffects.Bloom.Kawase"), 1);
+	}
 
 	if (filter->filter_properties) {
 		filter->filter_properties(filter, props);
@@ -308,6 +319,7 @@ static void retro_effects_filter_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "filter_type", RETRO_FILTER_FRAME_SKIP);
 	obs_data_set_default_double(settings, "retro_wet_mix", 100.);
+	obs_data_set_default_int(settings, "retro_bloom_algorithm", 0);
 }
 
 static void retro_effects_render_filter(retro_effects_filter_data_t *filter)

@@ -31,6 +31,7 @@ struct bloom_data {
 	gs_eparam_t *param_combine_intensity;
 
 	float gaussian_radius;
+	bool use_kawase;
 	struct vec3 levels;
 
 	float bloom_size;
@@ -40,6 +41,6 @@ struct bloom_data {
 
 extern void bloom_create(retro_effects_filter_data_t *filter);
 extern void bloom_destroy(retro_effects_filter_data_t *filter);
-extern void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data);
+extern bool bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data);
 static void load_brightness_threshold_effect(bloom_data_t *filter);
 static void load_bloom_combine_effect(bloom_data_t *filter);

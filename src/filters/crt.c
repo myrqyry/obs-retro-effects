@@ -181,7 +181,9 @@ static void crt_filter_render_bloom(retro_effects_filter_data_t *data)
 	data->bloom_data->levels.y = 0.587f;
 	data->bloom_data->levels.z = 0.114f;
 
-	bloom_render(image, data->bloom_data);
+	if (!bloom_render(image, data->bloom_data)) {
+		return;
+	}
 
 	gs_texrender_t *tmp = filter->phospher_mask_texrender;
 	filter->phospher_mask_texrender = data->bloom_data->output;

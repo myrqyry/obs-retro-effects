@@ -174,6 +174,17 @@ int main(int argc, char **argv)
 	if (glowing < 50 || changed < 20)
 		return 9;
 
+	// Select the alternative algorithm through the actual Matrix Rain source.
+	auto *kawase_settings = obs_source_get_settings(filter);
+	obs_data_set_int(kawase_settings, "retro_bloom_algorithm", 1);
+	obs_source_update(filter, kawase_settings);
+	obs_data_release(kawase_settings);
+	std::vector<uint8_t> kawase;
+	update(0.0, 0.0, 1.0, false);
+	if (!render_pixels(source, kawase) || kawase == low || kawase == high)
+		return 16;
+	printf("MATRIX_KAWASE_DISTINCT=1\n");
+
 	update(0.2, 0.4, 0.4, true);
 	if (!render_pixels(source, equal))
 		return 10;

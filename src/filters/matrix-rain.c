@@ -399,7 +399,10 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 	gs_texture_t *matrix_rain_texture = gs_texrender_get_texture(filter->matrix_rain_texrender);
 
 	// Respect the user-selected bloom threshold configured in filter_update.
-	bloom_render(matrix_rain_texture, data->bloom_data);
+	if (!bloom_render(matrix_rain_texture, data->bloom_data)) {
+		skip_filter_frame(base);
+		return;
+	}
 
 	gs_texrender_t *tmp = base->output_texrender;
 	base->output_texrender = data->bloom_data->output;

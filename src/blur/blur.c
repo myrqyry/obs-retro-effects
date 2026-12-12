@@ -1,4 +1,5 @@
 #include "blur.h"
+#include <math.h>
 
 void blur_create(retro_effects_filter_data_t *filter)
 {
@@ -31,6 +32,11 @@ void blur_destroy(retro_effects_filter_data_t *filter)
 		gs_effect_destroy(filter->blur_data->dual_kawase_down_effect);
 	}
 
+	for (size_t i = 0; i < KAWASE_MAX_LEVELS; ++i) {
+		if (filter->blur_data->kawase_levels[i])
+			gs_texrender_destroy(filter->blur_data->kawase_levels[i]);
+	}
+
 	if (filter->blur_data->blur_buffer_1) {
 		gs_texrender_destroy(filter->blur_data->blur_buffer_1);
 	}
@@ -50,6 +56,83 @@ void blur_destroy(retro_effects_filter_data_t *filter)
 
 	bfree(filter->blur_data);
 	filter->blur_data = NULL;
+}
+
+/* Down/up passes use the existing normalized Kawase kernels. Sample spacing
+ * is in source texels; intermediate targets are reused without feedback. */
+static bool kawase_pass(gs_texture_t *src, gs_texrender_t **target, gs_effect_t *effect, uint32_t w, uint32_t h,
+			float step)
+{
+	if (!src || !effect || !w || !h)
+		return false;
+	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
+	gs_eparam_t *texel = gs_effect_get_param_by_name(effect, "texel_step");
+	if (!image || !texel)
+		return false;
+	*target = create_or_reset_texrender(*target);
+	if (!*target)
+		return false;
+	struct vec2 size;
+	vec2_set(&size, step / (float)gs_texture_get_width(src), step / (float)gs_texture_get_height(src));
+	gs_effect_set_texture(image, src);
+	gs_effect_set_vec2(texel, &size);
+	set_render_parameters();
+	set_blending_parameters();
+	bool ok = gs_texrender_begin(*target, w, h);
+	if (ok) {
+		gs_projection_push();
+		gs_ortho(0.f, (float)w, 0.f, (float)h, -100.f, 100.f);
+		while (gs_effect_loop(effect, "Draw"))
+			gs_draw_sprite(src, 0, w, h);
+		gs_projection_pop();
+		gs_texrender_end(*target);
+	}
+	gs_blend_state_pop();
+	return ok;
+}
+
+bool dual_kawase_blur(gs_texture_t *texture, blur_data_t *data, float radius)
+{
+	if (!texture || !data || !isfinite(radius) || radius < 2.f)
+		return false;
+	if (!data->kawase_load_attempted) {
+		data->kawase_load_attempted = true;
+		data->dual_kawase_down_effect = load_shader_effect(NULL, "/shaders/dual_kawase_down_sample.effect");
+		data->dual_kawase_up_effect = load_shader_effect(NULL, "/shaders/dual_kawase_up_sample.effect");
+	}
+	if (!data->dual_kawase_down_effect || !data->dual_kawase_up_effect)
+		return false;
+
+	uint32_t widths[KAWASE_MAX_LEVELS + 1], heights[KAWASE_MAX_LEVELS + 1];
+	widths[0] = gs_texture_get_width(texture);
+	heights[0] = gs_texture_get_height(texture);
+	int levels = 0;
+	float scale = 1.f;
+	while (levels < KAWASE_MAX_LEVELS && (widths[levels] > 1 || heights[levels] > 1)) {
+		widths[levels + 1] = (widths[levels] + 1) / 2;
+		heights[levels + 1] = (heights[levels] + 1) / 2;
+		++levels;
+		scale *= 2.f;
+		if (radius <= scale * 4.f)
+			break;
+	}
+	if (!levels)
+		return false;
+	const float step = fmaxf(0.5f, fminf(4.f, radius / (scale * 2.f)));
+	gs_texture_t *src = texture;
+	for (int i = 0; i < levels; ++i) {
+		if (!kawase_pass(src, &data->kawase_levels[i], data->dual_kawase_down_effect, widths[i + 1],
+				 heights[i + 1], step))
+			return false;
+		src = gs_texrender_get_texture(data->kawase_levels[i]);
+	}
+	for (int i = levels - 1; i >= 0; --i) {
+		gs_texrender_t **target = i ? &data->kawase_levels[i - 1] : &data->blur_output;
+		if (!kawase_pass(src, target, data->dual_kawase_up_effect, widths[i], heights[i], step))
+			return false;
+		src = gs_texrender_get_texture(*target);
+	}
+	return src != NULL;
 }
 
 /*

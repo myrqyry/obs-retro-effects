@@ -322,6 +322,7 @@ int main(int argc, char **argv)
 		obs_data_set_double(new_settings, "bloom_threshold", 0);
 		obs_data_set_double(new_settings, "bloom_intensity", 50);
 		obs_data_set_double(new_settings, "crt_bloom_intensity", 50);
+		obs_data_set_int(new_settings, "retro_bloom_algorithm", 1);
 		obs_source_update(filter, new_settings);
 		obs_data_release(new_settings);
 		settle();
@@ -334,6 +335,60 @@ int main(int argc, char **argv)
 	}
 	printf("BLOOM_RESOURCE_SWITCH=%d\n", int(bloom_switch_ok));
 	passed &= bloom_switch_ok;
+
+	// Dual Kawase must create a spatial halo, not just expose a dropdown.
+	std::vector<uint8_t> patch(W * H * 4, 0);
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x) {
+			size_t i = (y * W + x) * 4;
+			patch[i + 3] = 255;
+			if (abs(x - W / 2) < 9 && abs(y - H / 2) < 9)
+				patch[i] = patch[i + 1] = patch[i + 2] = 200;
+		}
+	obs_enter_graphics();
+	gs_texture_set_image(test_video_input->texture, patch.data(), W * 4, false);
+	obs_leave_graphics();
+	auto *bloom_props = obs_source_properties(filter);
+	auto *algorithm = obs_properties_get(bloom_props, "retro_bloom_algorithm");
+	bool kawase_ok = algorithm && obs_property_list_item_count(algorithm) == 2;
+	obs_properties_destroy(bloom_props);
+	auto render_bloom = [&](int mode, double radius, double threshold, std::vector<uint8_t> &pixels) {
+		auto *values = obs_source_get_settings(filter);
+		obs_data_set_int(values, "retro_bloom_algorithm", mode);
+		obs_data_set_double(values, "bloom_size", radius);
+		obs_data_set_double(values, "bloom_threshold", threshold);
+		obs_data_set_double(values, "bloom_intensity", 100);
+		obs_source_update(filter, values);
+		obs_data_release(values);
+		settle();
+		return render_pixels(input, pixels);
+	};
+	std::vector<uint8_t> gaussian, kawase, narrow, zero, rejected, restored, maximum, flat;
+	kawase_ok &= render_bloom(0, 24, 20, gaussian);
+	kawase_ok &= render_bloom(1, 24, 20, kawase);
+	kawase_ok &= render_bloom(1, 6, 20, narrow);
+	kawase_ok &= render_bloom(1, 0, 20, zero);
+	kawase_ok &= render_bloom(1, 24, 100, rejected);
+	kawase_ok &= render_bloom(0, 24, 20, restored);
+	kawase_ok &= render_bloom(1, 100, 20, maximum);
+	set_video_color(64, 64, 64);
+	kawase_ok &= render_bloom(1, 100, 0, flat) && pixel_is(flat, 0x808080, 4);
+	auto halo = [&](const std::vector<uint8_t> &pixels) {
+		size_t count = 0;
+		if (pixels.size() == patch.size())
+			for (int y = 0; y < H; ++y)
+				for (int x = 0; x < W; ++x) {
+					size_t i = (y * W + x) * 4;
+					count += patch[i] == 0 && pixels[i] > 2;
+				}
+		return count;
+	};
+	kawase_ok &= kawase != gaussian && halo(kawase) > halo(narrow) && halo(narrow) > 0 && halo(zero) == 0 &&
+		     halo(rejected) == 0 && gaussian == restored && halo(maximum) > 0;
+	printf("DUAL_KAWASE=%d HALO_WIDE=%zu NARROW=%zu ZERO=%zu REJECTED=%zu\n", int(kawase_ok), halo(kawase),
+	       halo(narrow), halo(zero), halo(rejected));
+	passed &= kawase_ok;
+	set_video_color(255, 255, 255);
 
 	// Exercise source-map target reuse, switching to passthrough and back.
 	new_settings = obs_source_get_settings(filter);

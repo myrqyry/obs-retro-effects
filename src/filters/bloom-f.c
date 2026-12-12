@@ -193,7 +193,10 @@ void bloom_f_filter_video_render(retro_effects_filter_data_t *data)
 	data->bloom_data->levels.y = filter->level_green;
 	data->bloom_data->levels.z = filter->level_blue;
 
-	bloom_render(image, data->bloom_data);
+	if (!bloom_render(image, data->bloom_data)) {
+		skip_filter_frame(base);
+		return;
+	}
 
 	gs_texrender_t *tmp = base->output_texrender;
 	base->output_texrender = data->bloom_data->output;

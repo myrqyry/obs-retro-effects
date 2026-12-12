@@ -49,18 +49,13 @@ void bloom_destroy(retro_effects_filter_data_t *filter)
 // 1. Threshold the brightness
 // 2. blur the thresholded brightness
 // 3. Combine blur with original --> output
-void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
+bool bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 {
 	gs_effect_t *effect_threshold = bloom_data->brightness_threshold_effect;
 
 	if (!effect_threshold || !texture) {
 		// set bloom output to original texture
-		return;
-	}
-
-	if (bloom_data->gaussian_radius != bloom_data->bloom_size) {
-		bloom_data->gaussian_radius = bloom_data->bloom_size;
-		set_gaussian_radius(bloom_data->gaussian_radius, bloom_data->blur);
+		return false;
 	}
 
 	uint32_t width = gs_texture_get_width(texture);
@@ -68,7 +63,7 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 
 	bloom_data->brightness_threshold_buffer = create_or_reset_texrender(bloom_data->brightness_threshold_buffer);
 
-	// 1. First pass- apply 1D blur kernel to horizontal dir.
+	// 1. Extract bright pixels before either blur algorithm.
 	if (bloom_data->param_bt_image) {
 		gs_effect_set_texture(bloom_data->param_bt_image, texture);
 	}
@@ -82,7 +77,9 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 
 	set_blending_parameters();
 
-	if (gs_texrender_begin(bloom_data->brightness_threshold_buffer, width, height)) {
+	bool threshold_ok = bloom_data->brightness_threshold_buffer &&
+			    gs_texrender_begin(bloom_data->brightness_threshold_buffer, width, height);
+	if (threshold_ok) {
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
 			 100.0f);
 		while (gs_effect_loop(effect_threshold, "Draw"))
@@ -90,13 +87,23 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 		gs_texrender_end(bloom_data->brightness_threshold_buffer);
 	}
 	gs_blend_state_pop();
+	if (!threshold_ok)
+		return false;
 
 	gs_texture_t *bt_texture =
 		gs_texrender_get_texture(bloom_data->brightness_threshold_buffer);
 
-	gaussian_area_blur(bt_texture, bloom_data->blur);
+	if (!bt_texture)
+		return false;
+	if (!bloom_data->use_kawase || !dual_kawase_blur(bt_texture, bloom_data->blur, bloom_data->bloom_size)) {
+		if (bloom_data->gaussian_radius != bloom_data->bloom_size) {
+			bloom_data->gaussian_radius = bloom_data->bloom_size;
+			set_gaussian_radius(bloom_data->gaussian_radius, bloom_data->blur);
+		}
+		gaussian_area_blur(bt_texture, bloom_data->blur);
+	}
 
-	// bloom_data->blur->output_texrender contains the bloom layer
+	// blur_output contains the bloom layer
 	// Merge with original texture.
 	gs_texture_t *bloom_texture =
 		gs_texrender_get_texture(bloom_data->blur->blur_output);
@@ -105,7 +112,7 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 
 	if (!effect_combine || !bloom_texture) {
 		// set bloom output to original texture
-		return;
+		return false;
 	}
 
 	if (bloom_data->param_combine_image) {
@@ -121,7 +128,8 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 
 	set_blending_parameters();
 
-	if (gs_texrender_begin(bloom_data->output, width, height)) {
+	bool combined = bloom_data->output && gs_texrender_begin(bloom_data->output, width, height);
+	if (combined) {
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f,
 			 100.0f);
 		while (gs_effect_loop(effect_combine, "Draw"))
@@ -129,6 +137,7 @@ void bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 		gs_texrender_end(bloom_data->output);
 	}
 	gs_blend_state_pop();
+	return combined;
 }
 
 static void load_brightness_threshold_effect(bloom_data_t *filter)

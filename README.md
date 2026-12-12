@@ -586,6 +586,15 @@ When is too bright not bright enough? When you want the bloom! The bloom filter 
 
 Glamourous adjustments include bloom intensity, size, and threshold, a application to luminance, individual color channels, or a custom mix of channels.
 
+**Bloom algorithm** is shared by Bloom, CRT and Matrix Rain. Gaussian
+(classic) remains the default for existing scenes. Dual Kawase uses up to
+five half-resolution downsample levels followed by filtered upsampling,
+with the existing size control setting the approximate spread. Very small
+radii retain Gaussian behavior. The original brightness threshold, channel
+mix, intensity and source alpha remain unchanged. Intermediate textures are
+reused while the shared bloom pipeline is active. The two algorithms are
+not pixel-equivalent; GPU speedups have not yet been benchmarked.
+
 ![bloom filter preview](.github/assets/images/bloom.png)
 
 ## Scanlines

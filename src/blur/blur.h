@@ -6,6 +6,7 @@
 #include "gaussian-kernel.h"
 
 #define MIN_GAUSSIAN_BLUR_RADIUS 0.01f
+#define KAWASE_MAX_LEVELS 5
 
 typedef DARRAY(float) fDarray;
 
@@ -39,11 +40,13 @@ struct blur_data {
 	float angle;
 
 	// Kawase Blur
-	int kawase_passes;
+	gs_texrender_t *kawase_levels[KAWASE_MAX_LEVELS];
+	bool kawase_load_attempted;
 };
 
 extern void blur_create(retro_effects_filter_data_t *filter);
 extern void blur_destroy(retro_effects_filter_data_t *filter);
+extern bool dual_kawase_blur(gs_texture_t *texture, blur_data_t *data, float radius);
 extern void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data);
 extern void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data);
 extern void set_gaussian_radius(float radius, blur_data_t *filter);

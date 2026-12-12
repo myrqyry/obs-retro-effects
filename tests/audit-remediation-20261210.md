@@ -149,3 +149,19 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
 - GPU resource creation/destruction, staging maps and the final filter
   destruction can still block; no hardware latency benchmark or
   Windows/macOS verification is claimed.
+
+## Dual-Kawase bloom — 2026-12-11
+
+- E-23: shared Bloom algorithm dropdown in Bloom, CRT and Matrix Rain;
+  Gaussian remains the default. Dual Kawase reuses the bundled normalized
+  down/up kernels with a bounded five-level pyramid, source-texel sample
+  offsets and cached targets. Radii below two pixels use Gaussian.
+- Native rendered-pixel regression failed before implementation, then
+  passed: wide halo 2,153 pixels, narrow halo 304 pixels, zero radius and
+  rejected threshold both zero halo pixels. Gaussian output matched
+  after switching back; uniform-field normalization and maximum size
+  passed. Native Matrix Rain produced distinct Kawase output and live
+  Bloom/CRT/Scanlines/Bloom switches passed.
+- Linux OpenGL/Xvfb: codec-enabled 33/33, codec-disabled 20/20. No
+  hardware GPU benchmark or Windows/macOS qualification. The radius is
+  approximate and Gaussian/Kawase output is not pixel-equivalent.
