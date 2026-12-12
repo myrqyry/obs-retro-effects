@@ -340,9 +340,16 @@ quasi-random threshold; **None (Posterize)** selects the nearest palette
 color without dithering. Lookup textures are rebuilt when palette
 content or matching metric changes, not on every frame.
 
-The CPU Floyd–Steinberg, Atkinson, and Sierra Lite modes retain their
-original uniform RGB error-diffusion implementation. Their palette selector
-is hidden because palette-space error propagation is not implemented yet.
+Floyd–Steinberg, Atkinson, and Sierra Lite also support built-in and custom
+palettes and either matching metric. The worker selects a nearest palette
+color from the shared 32³ lookup and propagates the actual RGB vector error
+through the existing diffusion weights. Palette lookup construction and
+diffusion run on the worker, with generation checks preventing stale frames
+after palette edits. **No Palette** retains the original per-channel diffusion.
+Existing CPU scenes with a previously hidden palette selection now honor
+that selection; choose No Palette to restore the previous appearance.
+Experimental Rust builds use Rust for uniform diffusion and the shared C
+kernel for palette diffusion.
 Dither size, monochrome, gamma, contrast and color depth remain configurable.
 **Dither Size** is an integer-only slider from 1–128 px for every mode.
 The default remains 1 px; larger values create chunkier logical pixels.

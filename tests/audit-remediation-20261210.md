@@ -194,3 +194,19 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   remains synchronous on cache misses. CPU palette diffusion is E-05,
   not delivered here. Hardware color calibration, latency and other
   platforms remain unqualified.
+
+## Palette-aware CPU diffusion — 2026-12-11
+
+- E-05: all three diffusion modes use the shared nearest-color LUT and
+  propagate RGB error against the selected palette color. Worker owns
+  palette snapshot, caches both metric and content, and computes the LUT
+  off the render thread. Palette changes invalidate old generations.
+- Worker tests verify palette ownership, transparent pixel preservation,
+  actual error propagation, and unchanged uniform diffusion parity.
+  Native OBS tests verify all three CPU palette modes and restoration of
+  original no-palette output.
+- Linux codec-enabled 34/34, codec-disabled 21/21, Rust-enabled 22/22.
+  Rust builds retain the Rust uniform kernel and use C for palette jobs.
+  Matching is approximate on a 32-cubed LUT; no hardware latency or
+  Windows/macOS qualification. Previously ignored saved CPU palettes now
+  take effect; No Palette restores prior behavior.

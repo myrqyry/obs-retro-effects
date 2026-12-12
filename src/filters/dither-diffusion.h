@@ -24,3 +24,8 @@ bool retro_dither_diffuse_with_scratch(const uint8_t *source, int width, int hei
                                       uint8_t *output, int output_stride, int levels,
                                       enum retro_dither_diffusion_method method,
                                       float *scratch, size_t scratch_floats);
+
+/* Palette LUT is the shared 32^3 nearest-color RGBA table. Propagate actual RGB error. */
+bool retro_dither_diffuse_palette(const uint8_t *source, int width, int height, int source_stride, uint8_t *output,
+				  int output_stride, enum retro_dither_diffusion_method method, const uint8_t *lut,
+				  float *scratch, size_t scratch_floats);

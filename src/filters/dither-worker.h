@@ -6,12 +6,16 @@
 extern "C" {
 #endif
 
+#include "retro-palette.h"
 struct dither_worker;
 struct dither_worker *dither_worker_create(void);
 void dither_worker_destroy(struct dither_worker *worker);
 bool dither_worker_idle(struct dither_worker *worker);
 bool dither_worker_submit(struct dither_worker *worker, const uint8_t *pixels, int stride, int width, int height,
 			  int levels, int method, uint64_t generation);
+bool dither_worker_submit_palette(struct dither_worker *worker, const uint8_t *pixels, int stride, int width,
+				  int height, int levels, int method, uint64_t generation,
+				  const struct retro_palette *palette, enum retro_palette_metric metric);
 bool dither_worker_take(struct dither_worker *worker, uint8_t *pixels, int width, int height, uint64_t generation);
 
 #ifdef __cplusplus

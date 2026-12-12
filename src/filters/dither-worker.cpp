@@ -22,9 +22,26 @@ struct dither_worker {
 	uint64_t generation = 0;
 	uint8_t input[max_axis * max_axis * 4];
 	uint8_t output[max_axis * max_axis * 4];
-#ifndef RETRO_RUST_DITHER_KERNEL
 	float scratch[max_axis * 9];
-#endif
+	struct retro_palette palette {
+	}, cached_palette{};
+	enum retro_palette_metric metric = RETRO_PALETTE_RGB, cached_metric = RETRO_PALETTE_RGB;
+	static constexpr size_t lut_bytes = RETRO_PALETTE_LUT_WIDTH * RETRO_PALETTE_LUT_HEIGHT * 4;
+	uint8_t lut[lut_bytes], alternate[lut_bytes];
+
+	bool process_palette()
+	{
+		if (cached_palette.count != palette.count || cached_metric != metric ||
+		    memcmp(cached_palette.colors, palette.colors, palette.count * sizeof(uint32_t))) {
+			if (!retro_palette_build_custom_lut(&palette, metric, lut, alternate))
+				return false;
+			cached_palette = palette;
+			cached_metric = metric;
+		}
+		return retro_dither_diffuse_palette(input, width, height, width * 4, output, width * 4,
+						    static_cast<retro_dither_diffusion_method>(method), lut, scratch,
+						    max_axis * 9);
+	}
 
 	void run()
 	{
@@ -35,14 +52,19 @@ struct dither_worker {
 				return;
 			state = State::running;
 			lock.unlock();
+			bool ok;
+			if (palette.count)
+				ok = process_palette();
+			else {
 #ifdef RETRO_RUST_DITHER_KERNEL
-			const bool ok = retro_dither_diffuse(input, width, height, width * 4, output, width * 4, levels,
-							     static_cast<retro_dither_diffusion_method>(method));
+				ok = retro_dither_diffuse(input, width, height, width * 4, output, width * 4, levels,
+							  static_cast<retro_dither_diffusion_method>(method));
 #else
-			const bool ok = retro_dither_diffuse_with_scratch(
-				input, width, height, width * 4, output, width * 4, levels,
-				static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9);
+				ok = retro_dither_diffuse_with_scratch(
+					input, width, height, width * 4, output, width * 4, levels,
+					static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9);
 #endif
+			}
 			lock.lock();
 			succeeded = ok;
 			state = State::ready;
@@ -87,8 +109,17 @@ bool dither_worker_idle(dither_worker *worker)
 bool dither_worker_submit(dither_worker *worker, const uint8_t *pixels, int stride, int width, int height, int levels,
 			  int method, uint64_t generation)
 {
+	return dither_worker_submit_palette(worker, pixels, stride, width, height, levels, method, generation, nullptr,
+					    RETRO_PALETTE_RGB);
+}
+
+bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, int stride, int width, int height,
+				  int levels, int method, uint64_t generation, const struct retro_palette *palette,
+				  enum retro_palette_metric metric)
+{
 	if (!worker || !pixels || width < 1 || height < 1 || width > max_axis || height > max_axis ||
-	    stride < width * 4 || levels < 1 || levels > 255 || method < 1 || method > 3)
+	    stride < width * 4 || levels < 1 || levels > 255 || method < 1 || method > 3 ||
+	    (palette && (palette->count < 2 || palette->count > RETRO_PALETTE_MAX_COLORS)))
 		return false;
 	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
 	if (!lock.owns_lock() || worker->state != State::idle)
@@ -100,6 +131,8 @@ bool dither_worker_submit(dither_worker *worker, const uint8_t *pixels, int stri
 	worker->levels = levels;
 	worker->method = method;
 	worker->generation = generation;
+	worker->palette = palette ? *palette : retro_palette{};
+	worker->metric = metric;
 	worker->state = State::queued;
 	lock.unlock();
 	worker->wake.notify_one();

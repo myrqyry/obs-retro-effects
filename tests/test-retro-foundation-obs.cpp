@@ -552,7 +552,7 @@ int main(int argc, char **argv)
 	unlink(palette_path);
 	printf("DITHER_CUSTOM_FILE=%d\n", int(custom_dither));
 	passed &= custom_dither;
-	// Properties must reflect that CPU diffusion does not consume the GPU palette.
+	// CPU diffusion exposes the same palette controls as GPU modes.
 	auto *dither_props = obs_source_properties(filter);
 	auto *dither_mode = dither_props ? obs_properties_get(dither_props, "dither_type") : nullptr;
 	auto *palette_prop = dither_props ? obs_properties_get(dither_props, "dither_palette") : nullptr;
@@ -564,8 +564,8 @@ int main(int argc, char **argv)
 	obs_data_set_int(ui_values, "dither_type", 6); // Floyd-Steinberg CPU
 	if (dither_mode)
 		obs_property_modified(dither_mode, ui_values);
-	palette_ui &= palette_prop && !obs_property_visible(palette_prop) && color_steps &&
-		      obs_property_visible(color_steps);
+	palette_ui &= palette_prop && obs_property_visible(palette_prop) && color_steps &&
+		      !obs_property_visible(color_steps);
 	obs_data_set_int(ui_values, "dither_type", 11);
 	obs_data_set_int(ui_values, "dither_palette", 0);
 	if (dither_mode)
@@ -578,25 +578,56 @@ int main(int argc, char **argv)
 	printf("DITHER_PALETTE_UI_MODE_SWITCH=%d\n", int(palette_ui));
 	passed &= palette_ui;
 
-	// Saved palette choice must not alter the legacy CPU diffusion result.
+	// All CPU diffusion methods must emit only selected colors after the
+	// asynchronous worker has produced a frame for the current generation.
 	set_video_color(122, 122, 122);
-	new_settings = obs_source_get_settings(filter);
-	obs_data_set_int(new_settings, "dither_type", 6);
-	obs_data_set_int(new_settings, "dither_palette", 0);
-	obs_source_update(filter, new_settings);
-	obs_data_release(new_settings);
-	settle();
+	auto set_cpu = [&](int mode, int palette_id, int metric) {
+		auto *settings = obs_source_get_settings(filter);
+		obs_data_set_int(settings, "dither_type", mode);
+		obs_data_set_int(settings, "dither_palette", palette_id);
+		obs_data_set_int(settings, "dither_palette_metric", metric);
+		obs_data_set_int(settings, "dither_size", 1);
+		obs_source_update(filter, settings);
+		obs_data_release(settings);
+		settle();
+	};
 	std::vector<uint8_t> cpu_original, cpu_with_palette;
-	bool cpu_renders = render_pixels(input, cpu_original);
-	new_settings = obs_source_get_settings(filter);
-	obs_data_set_int(new_settings, "dither_palette", 3);
-	obs_source_update(filter, new_settings);
-	obs_data_release(new_settings);
+	set_cpu(6, 0, 0);
+	bool cpu_ok = render_pixels(input, cpu_original);
+	for (int mode : {6, 7, 8}) {
+		set_cpu(mode, 2, 1);
+		bool valid = false;
+		for (int attempt = 0; attempt < 20 && !valid; ++attempt) {
+			settle();
+			if (!render_pixels(input, cpu_with_palette))
+				continue;
+			size_t seen[4] = {};
+			size_t other = 0;
+			for (size_t i = 0; i < cpu_with_palette.size(); i += 4) {
+				int match = -1;
+				for (int c = 0; c < 4; ++c)
+					if (abs(int(cpu_with_palette[i]) - int(cga_colors[c] >> 16 & 255)) < 5 &&
+					    abs(int(cpu_with_palette[i + 1]) - int(cga_colors[c] >> 8 & 255)) < 5 &&
+					    abs(int(cpu_with_palette[i + 2]) - int(cga_colors[c] & 255)) < 5)
+						match = c;
+				if (match < 0)
+					++other;
+				else
+					++seen[match];
+			}
+			int distinct = 0;
+			for (size_t n : seen)
+				distinct += n > 0;
+			valid = other == 0 && distinct >= 2 && cpu_with_palette != cpu_original;
+		}
+		printf("DITHER_CPU_PALETTE_MODE_%d=%d\n", mode, int(valid));
+		cpu_ok &= valid;
+	}
+	set_cpu(6, 0, 0);
 	settle();
-	cpu_renders &= render_pixels(input, cpu_with_palette);
-	bool cpu_unaffected = cpu_renders && cpu_original == cpu_with_palette;
-	printf("DITHER_CPU_UNAFFECTED_BY_PALETTE=%d\n", int(cpu_unaffected));
-	passed &= cpu_unaffected;
+	std::vector<uint8_t> restored_cpu;
+	cpu_ok &= render_pixels(input, restored_cpu) && restored_cpu == cpu_original;
+	passed &= cpu_ok;
 	obs_source_filter_remove(input, filter);
 	obs_source_release(filter);
 

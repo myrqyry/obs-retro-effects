@@ -55,7 +55,7 @@ if(ENABLE_RUST_DITHER)
   set_target_properties(retro_rust_dither PROPERTIES IMPORTED_LOCATION "${RETRO_RUST_DITHER_LIB}")
   add_dependencies(retro_rust_dither retro_rust_dither_build)
   target_compile_definitions(${PROJECT_NAME} PRIVATE RETRO_RUST_DITHER_KERNEL=1)
-  target_sources(${PROJECT_NAME} PRIVATE src/filters/dither-rust-shim.c)
+  target_sources(${PROJECT_NAME} PRIVATE src/filters/dither-rust-shim.c src/filters/dither-diffusion.c)
   target_link_libraries(${PROJECT_NAME} PRIVATE retro_rust_dither ${CMAKE_DL_LIBS} Threads::Threads m)
 else()
   target_sources(${PROJECT_NAME} PRIVATE src/filters/dither-diffusion.c)
@@ -96,6 +96,7 @@ if(BUILD_TESTING)
     tests/test-dither-worker.cpp
     src/filters/dither-worker.cpp
     src/filters/dither-diffusion.c
+    src/filters/retro-palette.c
   )
   target_link_libraries(test_dither_worker PRIVATE Threads::Threads)
   if(UNIX)

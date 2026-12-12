@@ -107,7 +107,9 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	    previous.color_steps != filter->color_steps || previous.monochromatic != filter->monochromatic ||
 	    previous.contrast != filter->contrast || previous.gamma != filter->gamma ||
 	    previous.offset.x != filter->offset.x || previous.offset.y != filter->offset.y ||
-	    previous.round_to_pixel != filter->round_to_pixel)
+	    previous.round_to_pixel != filter->round_to_pixel || previous.palette_id != filter->palette_id ||
+	    previous.palette_metric != filter->palette_metric || previous.palette.count != filter->palette.count ||
+	    memcmp(previous.palette.colors, filter->palette.colors, filter->palette.count * sizeof(uint32_t)))
 		dither_cpu_invalidate(filter);
 	if (filter->reload_effect) {
 		filter->reload_effect = false;
@@ -270,8 +272,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 		}
 		gs_effect_set_texture(filter->param_blue_noise_mask, filter->blue_noise_mask);
 	}
-	/* Palette mapping applies to GPU dithering. CPU diffusion retains its original
-	 * quantization; the palette selector is hidden for those modes. */
+	/* GPU modes use textures; CPU diffusion uses a worker-owned lookup. */
 	bool gpu_palette =
 		filter->palette_id != RETRO_PALETTE_NONE &&
 		!(filter->dither_type >= DITHER_TYPE_FLOYD && filter->dither_type <= DITHER_TYPE_SIERRA_LITE);
@@ -443,13 +444,13 @@ static bool dither_type_modified(obs_properties_t *props, obs_property_t *p, obs
 	int dither_type = (int)obs_data_get_int(settings, "dither_type");
 	bool diffusion = dither_type >= DITHER_TYPE_FLOYD && dither_type <= DITHER_TYPE_SIERRA_LITE;
 	setting_visibility("dither_round", !diffusion, props);
-	setting_visibility("dither_palette", !diffusion, props);
-	setting_visibility("dither_palette_file",
-			   !diffusion && obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_CUSTOM, props);
-	setting_visibility("dither_palette_metric",
-			   !diffusion && obs_data_get_int(settings, "dither_palette") != RETRO_PALETTE_NONE, props);
-	setting_visibility("dither_color_steps",
-			   diffusion || obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_NONE, props);
+	setting_visibility("dither_palette", true, props);
+	setting_visibility("dither_palette_file", obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_CUSTOM,
+			   props);
+	setting_visibility("dither_palette_metric", obs_data_get_int(settings, "dither_palette") != RETRO_PALETTE_NONE,
+			   props);
+	setting_visibility("dither_color_steps", obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_NONE,
+			   props);
 	obs_property_t *size = obs_properties_get(props, "dither_size");
 	if (size)
 		obs_property_int_set_limits(size, 1, 128, 1);

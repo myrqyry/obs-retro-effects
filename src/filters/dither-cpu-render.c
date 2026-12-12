@@ -95,15 +95,19 @@ static void submit_staged_frame(dither_filter_data_t *filter, int w, int h)
 	uint32_t stride = 0;
 	if (!gs_stagesurface_map(filter->diffusion_stage, &mapped, &stride))
 		return;
-	dither_worker_submit(filter->diffusion_worker, mapped, stride, w, h, filter->color_steps,
-			     filter->dither_type - DITHER_TYPE_FLOYD + 1, filter->diffusion_generation);
+	dither_worker_submit_palette(filter->diffusion_worker, mapped, stride, w, h,
+				     filter->palette_id == RETRO_PALETTE_NONE ? filter->color_steps : 1,
+				     filter->dither_type - DITHER_TYPE_FLOYD + 1, filter->diffusion_generation,
+				     filter->palette_id == RETRO_PALETTE_NONE ? NULL : &filter->palette,
+				     filter->palette_metric);
 	gs_stagesurface_unmap(filter->diffusion_stage);
 }
 
 bool dither_cpu_render(dither_filter_data_t *filter, base_filter_data_t *base, gs_texture_t *source,
 		       gs_effect_t *effect)
 {
-	if (!source || !effect || !base->width || !base->height || !filter->param_processed_image)
+	if (!source || !effect || !base->width || !base->height || !filter->param_processed_image ||
+	    (filter->palette_id != RETRO_PALETTE_NONE && filter->palette.count < 2))
 		return false;
 
 	/* Explicit 1024 logical pixel cap prevents runaway per-frame CPU work at
