@@ -1,6 +1,7 @@
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform texture2d output_image;
+uniform float wet_mix;
 
 sampler_state textureSampler{
     Filter = Linear;
@@ -45,5 +46,24 @@ technique Draw
 	{
 		vertex_shader = mainTransform(v_in);
 		pixel_shader = mainImage(v_in);
+	}
+}
+
+// OBS binds image to the current upstream frame in linear color space.
+// Convert the processed texture through the same path as the legacy Draw pass.
+float4 mixImage(VertData v_in) : TARGET
+{
+	float4 dry = image.Sample(textureSampler, v_in.uv);
+	float4 wet = output_image.Sample(textureSampler, v_in.uv);
+	wet.rgb = srgb_nonlinear_to_linear(wet.rgb);
+	return lerp(dry, wet, wet_mix);
+}
+
+technique DrawMix
+{
+	pass
+	{
+		vertex_shader = mainTransform(v_in);
+		pixel_shader = mixImage(v_in);
 	}
 }

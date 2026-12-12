@@ -9,6 +9,7 @@ typedef struct frame_skip_filter_data frame_skip_filter_data_t;
 struct frame_skip_filter_data {
 	int frames_to_skip;
 	int frames_skipped;
+	bool has_frame;
 };
 
 extern void frame_skip_create(retro_effects_filter_data_t *filter);

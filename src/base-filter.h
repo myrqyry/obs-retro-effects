@@ -20,6 +20,8 @@ struct base_filter_data {
 
 	gs_effect_t *output_effect;
 	gs_eparam_t *param_output_image;
+	gs_eparam_t *param_wet_mix;
+	float wet_mix;
 
 	bool rendered;
 	bool skipped;

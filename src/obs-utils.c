@@ -235,6 +235,13 @@ void get_input_source(base_filter_data_t *base)
 
 void draw_output(retro_effects_filter_data_t *filter)
 {
+	base_filter_data_t *base = filter->base;
+	gs_texture_t *texture = base->output_texrender ? gs_texrender_get_texture(base->output_texrender) : NULL;
+	if (base->wet_mix <= 0.f || !texture || !base->output_effect || !base->param_output_image) {
+		obs_source_skip_video_filter(base->context);
+		return;
+	}
+
 	const enum gs_color_space preferred_spaces[] = {
 		GS_CS_SRGB,
 		GS_CS_SRGB_16F,
@@ -251,12 +258,16 @@ void draw_output(retro_effects_filter_data_t *filter)
 		return;
 	}
 
-	gs_texture_t *texture = gs_texrender_get_texture(filter->base->output_texrender);
 	gs_effect_t *pass_through = filter->base->output_effect;
 
 	if (filter->base->param_output_image) {
 		gs_effect_set_texture(filter->base->param_output_image, texture);
 	}
 
-	obs_source_process_filter_end(filter->base->context, pass_through, filter->base->width, filter->base->height);
+	if (base->wet_mix < 1.f && base->param_wet_mix) {
+		gs_effect_set_float(base->param_wet_mix, base->wet_mix);
+		obs_source_process_filter_tech_end(base->context, pass_through, base->width, base->height, "DrawMix");
+	} else {
+		obs_source_process_filter_end(base->context, pass_through, base->width, base->height);
+	}
 }

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <cmath>
 
 static constexpr int W = 160, H = 120;
 struct TestInput {
@@ -234,6 +235,66 @@ int main(int argc, char **argv)
 	printf("SCANLINES_SAWTOOTH_RENDERED=%d DIFFERENT_PIXELS=%zu VISIBLE=%zu\n", int(sawtooth_works), changed,
 	       visible);
 	passed &= sawtooth_works;
+
+	// Global effect strength is independent of the selected effect.
+	auto *mix_props = obs_source_properties(filter);
+	auto *mix_prop = mix_props ? obs_properties_get(mix_props, "retro_wet_mix") : nullptr;
+	bool mix_ok = mix_prop && obs_property_get_type(mix_prop) == OBS_PROPERTY_FLOAT;
+	if (mix_props)
+		obs_properties_destroy(mix_props);
+	auto set_mix = [&](double amount) {
+		auto *values = obs_source_get_settings(filter);
+		obs_data_set_double(values, "retro_wet_mix", amount);
+		obs_source_update(filter, values);
+		obs_data_release(values);
+		settle();
+	};
+	auto *mix_defaults = obs_source_get_settings(filter);
+	mix_ok &= obs_data_get_double(mix_defaults, "retro_wet_mix") == 100.0;
+	obs_data_release(mix_defaults);
+	std::vector<uint8_t> dry, half, full;
+	set_mix(0);
+	mix_ok &= render_pixels(input, dry) && pixel_is(dry, 0xffffff);
+	set_mix(50);
+	mix_ok &= render_pixels(input, half);
+	set_mix(100);
+	mix_ok &= render_pixels(input, full) && full == sawtooth;
+	auto linear = [](double v) {
+		v /= 255.;
+		return v <= .04045 ? v / 12.92 : pow((v + .055) / 1.055, 2.4);
+	};
+	size_t mixed = 0;
+	if (dry.size() == full.size() && half.size() == full.size()) {
+		for (size_t i = 0; i < full.size(); i += 4) {
+			if (full[i] < 180 && dry[i] > 245 &&
+			    fabs(linear(half[i]) - (linear(dry[i]) + linear(full[i])) * .5) < .025)
+				++mixed;
+		}
+	}
+	mix_ok &= mixed > 1000;
+	printf("GLOBAL_WET_DRY=%d MATCHED_PIXELS=%zu\n", int(mix_ok), mixed);
+	passed &= mix_ok;
+
+	// Frame Skip holds the processed frame, but the dry half must remain live.
+	set_video_color(255, 0, 0);
+	new_settings = obs_source_get_settings(filter);
+	obs_data_set_int(new_settings, "filter_type", 1);
+	obs_data_set_int(new_settings, "skip_frames", 600);
+	obs_data_set_double(new_settings, "retro_wet_mix", 50);
+	obs_source_update(filter, new_settings);
+	obs_data_release(new_settings);
+	settle();
+	std::vector<uint8_t> held;
+	bool held_ok = render_pixels(input, held) && pixel_is(held, 0xff0000);
+	set_video_color(0, 0, 255);
+	settle();
+	held_ok &= render_pixels(input, held) && pixel_is(held, 0xbc00bc);
+	set_mix(0);
+	held_ok &= render_pixels(input, held) && pixel_is(held, 0x0000ff);
+	set_mix(100);
+	held_ok &= render_pixels(input, held) && pixel_is(held, 0xff0000);
+	printf("FRAME_SKIP_LIVE_DRY=%d\n", int(held_ok));
+	passed &= held_ok;
 
 	// An unavailable effect must bypass every draw, including subsequent renders in the same tick.
 	set_video_color(42, 112, 201);

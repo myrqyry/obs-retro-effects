@@ -90,3 +90,22 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   switching, and existing Matrix Rain rendering. Allocation routing is
   additionally checked by a source contract; no GPU timing or VRAM benchmark
   was performed. Windows/macOS verification remains outstanding.
+
+## Universal effect mix — 2026-12-11
+
+- Shared `retro_wet_mix` setting defaults to 100%, clamps finite values
+  to 0–100%, and retains the value across effect switches. The native
+  output shader interpolates the current upstream frame and processed
+  output in linear color space; the legacy Draw path remains at 100%.
+  At 0%, passthrough retains temporal effect processing. No new mix texture.
+- Frame Skip captures its first valid frame and recaptures after geometry
+  changes rather than holding a previous effect's texture.
+- Native regression first failed before the mix implementation and then
+  matched 13,600 scanline pixels against a linear interpolation oracle.
+  The held-frame regression also failed before the Frame Skip correction;
+  red wet and blue live dry inputs then produced the expected purple mix,
+  with exact endpoint behavior within the test tolerance.
+- Full Linux OpenGL/Xvfb suites: 31/31 codec-enabled, 19/19 codec-disabled.
+  Existing full-strength rendering is unchanged for the tested effects.
+  Partial-alpha compositing, HDR, Windows/macOS and hardware-GPU timing
+  were not separately qualified.

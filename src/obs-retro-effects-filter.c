@@ -1,4 +1,5 @@
 #include "obs-retro-effects-filter.h"
+#include <math.h>
 #include "effect-hotkeys.h"
 #include "obs-retro-effects.h"
 #include "filters/analog-glitch.h"
@@ -47,6 +48,7 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 
 	filter->base = bzalloc(sizeof(base_filter_data_t));
 	filter->base->context = source;
+	filter->base->wet_mix = 1.f;
 	filter->base->input_texrender = create_or_reset_texrender(filter->base->input_texrender);
 	filter->base->output_texrender = create_or_reset_texrender(filter->base->output_texrender);
 	filter->base->param_output_image = NULL;
@@ -106,6 +108,9 @@ static uint32_t retro_effects_filter_height(void *data)
 static void retro_effects_filter_update(void *data, obs_data_t *settings)
 {
 	retro_effects_filter_data_t *filter = data;
+
+	const double mix = obs_data_get_double(settings, "retro_wet_mix");
+	filter->base->wet_mix = isfinite(mix) ? (float)(fmin(100., fmax(0., mix)) / 100.) : 1.f;
 
 	int new_active_filter = (int)obs_data_get_int(settings, "filter_type");
 	int old_active_filter = filter->active_filter;
@@ -183,6 +188,9 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 				  RETRO_FILTER_ANALOG_GLITCH);
 
 	obs_property_set_modified_callback2(filter_list, filter_type_modified, data);
+	obs_property_t *mix = obs_properties_add_float_slider(props, "retro_wet_mix",
+							      obs_module_text("RetroEffects.WetMix"), 0., 100., 0.1);
+	obs_property_float_set_suffix(mix, "%");
 
 	if (filter->filter_properties) {
 		filter->filter_properties(filter, props);
@@ -299,6 +307,7 @@ static void retro_effects_filter_video_tick(void *data, float seconds)
 static void retro_effects_filter_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "filter_type", RETRO_FILTER_FRAME_SKIP);
+	obs_data_set_default_double(settings, "retro_wet_mix", 100.);
 }
 
 static void retro_effects_render_filter(retro_effects_filter_data_t *filter)
@@ -343,6 +352,8 @@ static void load_output_effect(retro_effects_filter_data_t *filter)
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "output_image") == 0) {
 				filter->base->param_output_image = param;
+			} else if (strcmp(info.name, "wet_mix") == 0) {
+				filter->base->param_wet_mix = param;
 			}
 		}
 	}

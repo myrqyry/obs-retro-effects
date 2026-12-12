@@ -52,7 +52,9 @@ void frame_skip_filter_video_render(retro_effects_filter_data_t *data)
 
 	frame_skip_filter_data_t *filter = data->active_filter_data;
 
-	if (filter->frames_skipped < filter->frames_to_skip) {
+	gs_texture_t *held = base->output_texrender ? gs_texrender_get_texture(base->output_texrender) : NULL;
+	if (filter->has_frame && held && gs_texture_get_width(held) == base->width &&
+	    gs_texture_get_height(held) == base->height && filter->frames_skipped < filter->frames_to_skip) {
 		filter->frames_skipped += 1;
 	} else {
 		get_input_source(base);
@@ -67,6 +69,7 @@ void frame_skip_filter_video_render(retro_effects_filter_data_t *data)
 		base->input_texrender = tmp;
 
 		filter->frames_skipped = 0;
+		filter->has_frame = true;
 	}
 }
 
