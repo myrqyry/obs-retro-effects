@@ -203,8 +203,8 @@ certification.
 
 - CPU error diffusion uses a bounded background worker and deferred GPU
   staging. Mapping and upload can still stall on the graphics driver;
-  the codec gallery also uses a bounded worker with deferred staging, and
-  codec reconfiguration can still stall.
+  the codec gallery also uses a bounded worker with deferred staging and
+  asynchronous backend retirement during settings changes.
   Long-session streaming performance and latency remain unverified.
 - The VHS OSD counter and transport are **simulated**, not linked to
   playback of the underlying OBS source. The glyphs/layout are
@@ -534,8 +534,10 @@ and whether bitrate controls meaningfully influence each encoder.
 Encode/decode runs on a bounded per-filter worker (one queued input,
 one in flight, latest decoded result). During warmup or codec failure the
 live source is used; invalid encoder initialization is retried with a
-250 ms cooldown. GPU mapping and joining an in-flight encode on
-reconfiguration or teardown may still stall. Passing tests do not
+250 ms cooldown. Codec or framing changes retire the old backend without
+waiting for its in-flight encode or cleanup; live input is shown until the
+latest settings can start a new worker. GPU mapping, resource creation and
+final filter teardown may still stall. Passing tests do not
 establish reliable long-running use.
 
 ## VHS

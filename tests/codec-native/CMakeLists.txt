@@ -21,3 +21,9 @@ add_executable(test-codec-worker "../test-codec-worker.cpp" "${codec_src}"
   "${CMAKE_CURRENT_LIST_DIR}/../../src/codec/codec-worker.cpp")
 target_link_libraries(test-codec-worker PRIVATE retro_ffmpeg Threads::Threads)
 add_test(NAME codec-worker COMMAND test-codec-worker)
+
+add_executable(test-codec-retirement "../test-codec-retirement.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../../src/codec/codec-worker.cpp")
+target_link_libraries(test-codec-retirement PRIVATE Threads::Threads)
+add_test(NAME codec-retirement COMMAND test-codec-retirement)
+set_tests_properties(codec-retirement PROPERTIES TIMEOUT 10)

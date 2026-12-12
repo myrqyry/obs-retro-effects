@@ -617,6 +617,8 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 	get_input_source(base);
 #ifdef ENABLE_VIDEO_CODECS
 	enum retro_video_codec kind = codec_video_kind(filter->codec_type);
+	if (!kind && filter->video && retro_video_obs_try_destroy(filter->video))
+		filter->video = NULL;
 	if (kind && base->input_texture_generated) {
 		struct retro_video_options preset = retro_video_default_options(kind);
 		struct retro_video_options options = preset;
@@ -626,17 +628,22 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 		options.cinepak_codebook_passes = filter->video_cinepak_passes;
 		options.svq1_motion_estimation = filter->video_svq1_motion;
 		options.mjpeg_quantizer = filter->video_mjpeg_quantizer;
-		if (!retro_video_obs_matches(filter->video, &options)) {
-			retro_video_obs_destroy(filter->video);
-			filter->video = retro_video_obs_create(&options);
+		const bool full_frame = filter->video_framing == 1 ||
+					(filter->video_framing == 0 && filter->historical_profile);
+		if (!retro_video_obs_matches(filter->video, &options, full_frame)) {
+			// Do not join a running encoder or decoder from video_render.
+			// Keep at most one retiring state, and apply the latest settings
+			// once its backend has finished cleanup.
+			if (!retro_video_obs_try_destroy(filter->video)) {
+				skip_filter_frame(base);
+				return;
+			}
+			filter->video = retro_video_obs_create(&options, full_frame);
 			filter->video_due = true;
 			filter->video_elapsed = 0.0f;
 		}
 		if (!retro_video_obs_render(filter->video, base->input_texrender, base->output_texrender, base->width,
-					    base->height, filter->video_due,
-					    filter->video_framing == 1 ||
-						    (filter->video_framing == 0 && filter->historical_profile),
-					    filter->video_wet, filter->video_alpha)) {
+					    base->height, filter->video_due, filter->video_wet, filter->video_alpha)) {
 			base->rendering = false;
 			skip_filter_frame(base);
 		} else {

@@ -11,7 +11,7 @@ struct retro_video_obs {
 	struct codec_worker *worker;
 	gs_texrender_t *framed;
 	gs_effect_t *mix;
-	bool staged, framing_known, full_frame;
+	bool staged, retiring, full_frame;
 	enum retro_video_codec codec_type;
 	gs_texrender_t *capture;
 	gs_stagesurf_t *stage;
@@ -79,7 +79,7 @@ static bool render_scaled(gs_texture_t *source, gs_texrender_t *target, uint32_t
 	return ok;
 }
 
-struct retro_video_obs *retro_video_obs_create(const struct retro_video_options *options)
+struct retro_video_obs *retro_video_obs_create(const struct retro_video_options *options, bool full_frame)
 {
 	if (!options || !retro_video_supported_size(options->codec, options->width, options->height))
 		return NULL;
@@ -91,9 +91,7 @@ struct retro_video_obs *retro_video_obs_create(const struct retro_video_options 
 	state->width = options->width;
 	state->height = options->height;
 	state->options = *options;
-	state->worker = codec_worker_create(options);
-	if (!state->worker)
-		goto error;
+	state->full_frame = full_frame;
 
 	size_t bytes = (size_t)options->width * options->height * 4;
 	state->output_pixels = bzalloc(bytes);
@@ -103,6 +101,9 @@ struct retro_video_obs *retro_video_obs_create(const struct retro_video_options 
 	state->decoded_texture = gs_texture_create(options->width, options->height, GS_RGBA, 1, NULL, GS_DYNAMIC);
 	if (!state->framed || !state->output_pixels || !state->capture || !state->stage ||
 	    !state->decoded_texture)
+		goto error;
+	state->worker = codec_worker_create(options);
+	if (!state->worker)
 		goto error;
 	return state;
 error:
@@ -134,9 +135,22 @@ void retro_video_obs_destroy(struct retro_video_obs *state)
 	bfree(state);
 }
 
-bool retro_video_obs_matches(const struct retro_video_obs *state, const struct retro_video_options *options)
+bool retro_video_obs_try_destroy(struct retro_video_obs *state)
 {
-	if (!state || !options)
+	if (!state)
+		return true;
+	state->retiring = true;
+	state->staged = state->decoded = false;
+	if (!codec_worker_try_stop(state->worker))
+		return false;
+	retro_video_obs_destroy(state);
+	return true;
+}
+
+bool retro_video_obs_matches(const struct retro_video_obs *state, const struct retro_video_options *options,
+			     bool full_frame)
+{
+	if (!state || !options || state->retiring || state->full_frame != full_frame)
 		return false;
 	const struct retro_video_options *a = &state->options;
 	return a->codec == options->codec && a->width == options->width && a->height == options->height &&
@@ -183,22 +197,14 @@ static bool composite(struct retro_video_obs *s,gs_texture_t *dry,gs_texture_t *
 	gs_blend_state_pop();return ok;
 }
 
-bool retro_video_obs_render(struct retro_video_obs *s, gs_texrender_t *input, gs_texrender_t *output,
-			    uint32_t width, uint32_t height, bool encode_frame,bool full_frame,int wet,bool alpha)
+bool retro_video_obs_render(struct retro_video_obs *s, gs_texrender_t *input, gs_texrender_t *output, uint32_t width,
+			    uint32_t height, bool encode_frame, int wet, bool alpha)
 {
-	if(!s||!input||!output||!width||!height)return false;
+	if (!s || s->retiring || !input || !output || !width || !height)
+		return false;
 	gs_texture_t *dry=gs_texrender_get_texture(input);
 	if(!dry)return false;
-	/* A framing change starts a fresh codec generation: never display an
-	 * old cropped frame as if it were encoded at the new framing. */
-	if(!s->framing_known||s->full_frame!=full_frame){
-		if(s->framing_known){
-			codec_worker_destroy(s->worker);
-			s->worker=codec_worker_create(&s->options);
-		}
-		s->framing_known=true;s->full_frame=full_frame;
-		s->staged=false;s->decoded=false;encode_frame=true;
-	}
+	const bool full_frame = s->full_frame;
 	if(codec_worker_faulted(s->worker))s->decoded=false;
 	if(codec_worker_take(s->worker,s->output_pixels)){
 		gs_texture_set_image(s->decoded_texture,s->output_pixels,s->width*4,false);

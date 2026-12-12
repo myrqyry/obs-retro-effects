@@ -130,3 +130,22 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   then passed five consecutive isolated reruns and the complete serial suite
   (20/20). Hardware-GPU latency,
   throughput, long-session performance and Windows/macOS are unqualified.
+
+## Nonblocking codec reconfiguration — 2026-12-11
+
+- E-24: live codec option and framing changes mark the previous worker
+  retiring, discard staged/decoded frames, and poll without blocking for
+  backend cleanup. Only one old state is retained; the latest settings
+  are applied when it is safe to reclaim, and the source passes through
+  meanwhile. Switching to the legacy approximation also retires the real
+  codec. Encoder construction and destruction remain worker-owned.
+- A controlled worker test holds processing and backend destruction
+  behind independent gates, verifies retirement polling returns before
+  either is released, and rejects further submissions/output retrieval.
+  It then verifies normal completion and join. The complete real-codec
+  OBS suite passed 33/33, including all eight codec render cases,
+  historical framing, live alpha, and portrait rendering. Codec-disabled
+  suite passed 20/20; standalone native codec project passed 4/4.
+- GPU resource creation/destruction, staging maps and the final filter
+  destruction can still block; no hardware latency benchmark or
+  Windows/macOS verification is claimed.
