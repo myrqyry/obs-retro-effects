@@ -244,10 +244,19 @@ Posterizing is a process to reduce the number of colors in an image to create a 
 
 Users have the ability to adjust the number of color levels used in the posterization process as well as options for how color palette sampling is handled.  Options for sampling include the original image colors, a user specified 2-color gradient, or the horizontal center line of any OBS source or scene.
 
-The **Hardware Palette** color-handling option matches each input RGB pixel to
-its nearest color from a built-in palette: **Game Boy DMG** (four green shades),
-**CGA Palette 1** (black/cyan/magenta/white), or **PICO-8** (16 colors). It is
-full-color matching, not the source-map mode's luminance-gradient sampling.
+The **Hardware Palette** option matches colors using a shared 32³ lookup
+table. Choose Game Boy DMG, Game Boy Pocket, CGA Palette 0 or 1, EGA,
+Commodore 64, NES (representative display colors), PICO-8, Sweetie-16,
+or a custom palette file. **Color matching** offers RGB (classic), the
+compatibility default, and OKLab (perceptual). These are full-color
+matches, not luminance-gradient sampling.
+
+Custom palettes accept Lospec-style HEX (one six-digit RGB value per
+line, optional #), GIMP GPL, and JASC PAL files, with 2–256 distinct
+colors and a 256 KiB file limit. Duplicate entries are deduplicated;
+malformed files bypass the filter rather than reusing stale colors.
+The file is reread on settings updates, not watched continuously.
+Reapply or change a palette setting after editing a file in place.
 The original color-handling options remain unchanged.
 
 ![posterize filter preview](.github/assets/images/posterize.png)
@@ -322,14 +331,14 @@ All **12 options** live in the single **Dither Type** dropdown:
   Sierra Lite; actual neighbor-error propagation weights from noita-chat,
   not ordered masks relabeled as diffusion.
 
-The new optional **Palette** dropdown also supports Game Boy DMG, CGA
-Palette 1, and PICO-8 in every GPU dithering mode. The original **No Palette**
-setting keeps the existing per-channel RGB quantization exactly as before.
-With a hardware palette, the shader uses a point-sampled, precomputed
-32×32×32 RGB lookup to choose between two actual palette colors at each
-Bayer/blue-noise/quasi-random threshold; **None (Posterize)** selects the
-nearest palette color without dithering. The lookup is rebuilt only when the
-palette changes, not on every frame.
+The optional **Palette** dropdown supports the same nine built-in and
+custom palettes as Posterize in every GPU dithering mode. The original
+**No Palette** setting keeps per-channel RGB quantization.
+The shader uses a point-sampled, precomputed 32×32×32 RGB lookup to
+choose between two actual palette colors at each Bayer/blue-noise/
+quasi-random threshold; **None (Posterize)** selects the nearest palette
+color without dithering. Lookup textures are rebuilt when palette
+content or matching metric changes, not on every frame.
 
 The CPU Floyd–Steinberg, Atkinson, and Sierra Lite modes retain their
 original uniform RGB error-diffusion implementation. Their palette selector

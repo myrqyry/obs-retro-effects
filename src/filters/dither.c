@@ -41,6 +41,8 @@ void dither_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_unset_user_value(settings, "dither_bayer_size");
 	obs_data_unset_user_value(settings, "dither_color_steps");
 	obs_data_unset_user_value(settings, "dither_palette");
+	obs_data_unset_user_value(settings, "dither_palette_file");
+	obs_data_unset_user_value(settings, "dither_palette_metric");
 	obs_data_unset_user_value(settings, "dither_mono");
 	obs_data_unset_user_value(settings, "dither_round");
 	obs_data_unset_user_value(settings, "dither_contrast");
@@ -88,8 +90,13 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	filter->dither_type = (uint32_t)selected;
 	filter->color_steps = (uint32_t)obs_data_get_int(settings, "dither_color_steps");
 	int palette_id = (int)obs_data_get_int(settings, "dither_palette");
-	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_PICO8 ? palette_id
-												  : RETRO_PALETTE_NONE;
+	filter->palette_id = palette_id >= RETRO_PALETTE_DMG && palette_id <= RETRO_PALETTE_CUSTOM ? palette_id
+												   : RETRO_PALETTE_NONE;
+	filter->palette_metric = obs_data_get_int(settings, "dither_palette_metric") == RETRO_PALETTE_OKLAB
+					 ? RETRO_PALETTE_OKLAB
+					 : RETRO_PALETTE_RGB;
+	retro_palette_read_settings(&filter->palette, filter->palette_id,
+				    obs_data_get_string(settings, "dither_palette_file"));
 	filter->monochromatic = obs_data_get_bool(settings, "dither_mono");
 	filter->round_to_pixel = obs_data_get_bool(settings, "dither_round");
 	filter->contrast = (float)obs_data_get_double(settings, "dither_contrast") * 255.0f;
@@ -112,6 +119,8 @@ void dither_filter_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "dither_color_steps", 1);
 	obs_data_set_default_int(settings, "dither_palette", RETRO_PALETTE_NONE);
+	obs_data_set_default_int(settings, "dither_palette_metric", RETRO_PALETTE_RGB);
+	obs_data_set_default_string(settings, "dither_palette_file", "");
 	obs_data_set_default_int(settings, "dither_type", DITHER_TYPE_ORDERED);
 	obs_data_set_default_bool(settings, "dither_mono", false);
 	obs_data_set_default_bool(settings, "dither_round", true);
@@ -161,9 +170,14 @@ void dither_filter_properties(retro_effects_filter_data_t *data, obs_properties_
 							  obs_module_text("RetroEffects.Palette"), OBS_COMBO_TYPE_LIST,
 							  OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.None"), RETRO_PALETTE_NONE);
-	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.DMG"), RETRO_PALETTE_DMG);
-	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.CGA"), RETRO_PALETTE_CGA);
-	obs_property_list_add_int(palette, obs_module_text("RetroEffects.Palette.PICO8"), RETRO_PALETTE_PICO8);
+	retro_palette_add_options(palette);
+	obs_properties_add_path(props, "dither_palette_file", obs_module_text("RetroEffects.Palette.File"),
+				OBS_PATH_FILE, "Palette files (*.hex *.gpl *.pal);;All files (*.*)", NULL);
+	obs_property_t *metric = obs_properties_add_list(props, "dither_palette_metric",
+							 obs_module_text("RetroEffects.Palette.Metric"),
+							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(metric, obs_module_text("RetroEffects.Palette.RGB"), RETRO_PALETTE_RGB);
+	obs_property_list_add_int(metric, obs_module_text("RetroEffects.Palette.OKLab"), RETRO_PALETTE_OKLAB);
 	obs_property_set_modified_callback(palette, dither_type_modified);
 
 	obs_properties_add_bool(props, "dither_mono", obs_module_text("RetroEffects.Dither.Monochromatic"));
@@ -265,7 +279,7 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 		gs_effect_set_float(filter->param_palette_enabled, gpu_palette ? 1.f : 0.f);
 	if (gpu_palette) {
 		if (!filter->param_palette_primary || !filter->param_palette_second ||
-		    !retro_palette_gpu_ensure(&filter->palette_gpu, filter->palette_id)) {
+		    !retro_palette_gpu_ensure(&filter->palette_gpu, &filter->palette, filter->palette_metric)) {
 			skip_filter_frame(base);
 			return;
 		}
@@ -430,6 +444,10 @@ static bool dither_type_modified(obs_properties_t *props, obs_property_t *p, obs
 	bool diffusion = dither_type >= DITHER_TYPE_FLOYD && dither_type <= DITHER_TYPE_SIERRA_LITE;
 	setting_visibility("dither_round", !diffusion, props);
 	setting_visibility("dither_palette", !diffusion, props);
+	setting_visibility("dither_palette_file",
+			   !diffusion && obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_CUSTOM, props);
+	setting_visibility("dither_palette_metric",
+			   !diffusion && obs_data_get_int(settings, "dither_palette") != RETRO_PALETTE_NONE, props);
 	setting_visibility("dither_color_steps",
 			   diffusion || obs_data_get_int(settings, "dither_palette") == RETRO_PALETTE_NONE, props);
 	obs_property_t *size = obs_properties_get(props, "dither_size");

@@ -38,6 +38,8 @@ struct posterize_filter_data {
 	float levels;
 	uint32_t technique;
 	int palette_id;
+	struct retro_palette palette;
+	enum retro_palette_metric palette_metric;
 	struct retro_palette_gpu palette_gpu;
 	struct vec4 color_1;
 	struct vec4 color_2;

@@ -179,3 +179,18 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   Packed shader math exercised directly; actual float allocation failure
   was not injected. Hardware timing, full artifact appearance equivalence,
   and Windows/macOS remain unqualified.
+
+## Custom palettes and OKLab — 2026-12-11
+
+- E-14: six additional built-in palettes, stable existing IDs, shared
+  bounded HEX/GPL/JASC parser, up to 256 entries, duplicate removal,
+  selectable OKLab or legacy RGB matching and content-keyed GPU cache.
+- Standalone palette tests cover all formats, malformed input, row and
+  file limits, 256 colors, distinct perceptual matching and built-ins.
+  Native OBS tests cover custom Posterize file edits at the same path,
+  switching RGB/OKLab, invalid-file passthrough and custom GPL Dither.
+- Linux OpenGL/Xvfb: codec-enabled 34/34, codec-disabled 21/21.
+  Files are reread on settings updates (no watcher); LUT construction
+  remains synchronous on cache misses. CPU palette diffusion is E-05,
+  not delivered here. Hardware color calibration, latency and other
+  platforms remain unqualified.

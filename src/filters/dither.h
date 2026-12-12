@@ -66,6 +66,8 @@ struct dither_filter_data {
 
 	uint32_t dither_type;
 	int palette_id;
+	struct retro_palette palette;
+	enum retro_palette_metric palette_metric;
 	uint32_t bayer_size;
 	float dither_size;
 	float contrast;

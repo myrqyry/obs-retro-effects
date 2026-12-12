@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
+#include <unistd.h>
 
 static constexpr int W = 160, H = 120;
 struct TestInput {
@@ -447,6 +448,47 @@ int main(int argc, char **argv)
 	printf("POSTERIZE_PALETTE_UI=%d\n", int(posterize_ui));
 	passed &= posterize_ui;
 
+	// Custom file selection, matching mode, and edited file content must
+	// all reach the actual OBS shader and invalidate its cached textures.
+	char palette_path[] = "/tmp/retro-palette-test-XXXXXX";
+	int palette_fd = mkstemp(palette_path);
+	bool custom_ok = palette_fd >= 0;
+	if (palette_fd >= 0)
+		close(palette_fd);
+	auto write_palette = [&](const char *content) {
+		FILE *f = fopen(palette_path, "wb");
+		if (!f)
+			return false;
+		bool ok = fputs(content, f) >= 0;
+		return fclose(f) == 0 && ok;
+	};
+	custom_ok &= write_palette("000000\nffffff\n");
+	auto set_custom = [&](int metric) {
+		auto *settings = obs_source_get_settings(filter);
+		obs_data_set_int(settings, "posterize_technique", 3);
+		obs_data_set_int(settings, "posterize_palette", 10);
+		obs_data_set_string(settings, "posterize_palette_file", palette_path);
+		obs_data_set_int(settings, "posterize_palette_metric", metric);
+		obs_source_update(filter, settings);
+		obs_data_release(settings);
+		settle();
+	};
+	set_video_color(115, 115, 115);
+	set_custom(0);
+	custom_ok &= render_pixels(input, mapped) && pixel_is(mapped, 0x000000);
+	set_custom(1);
+	custom_ok &= render_pixels(input, mapped) && pixel_is(mapped, 0xffffff);
+	custom_ok &= write_palette("000000\nff0000\n");
+	set_video_color(255, 0, 0);
+	set_custom(1);
+	custom_ok &= render_pixels(input, mapped) && pixel_is(mapped, 0xff0000);
+	custom_ok &= write_palette("not a palette\n");
+	set_video_color(42, 112, 201);
+	set_custom(1);
+	custom_ok &= render_pixels(input, mapped) && pixel_is(mapped, 0x2a70c9);
+	printf("POSTERIZE_CUSTOM_FILE_RELOAD=%d\n", int(custom_ok));
+	passed &= custom_ok;
+
 	// Ordered GPU Dither should mix only actual CGA colors on mid-tone gray.
 	set_video_color(128, 128, 128);
 	new_settings = obs_source_get_settings(filter);
@@ -496,13 +538,27 @@ int main(int argc, char **argv)
 	printf("DITHER_PICO8_PALETTE=%d PIXEL=%u,%u,%u\n", int(pico8), mapped[(H / 2 * W + W / 2) * 4],
 	       mapped[(H / 2 * W + W / 2) * 4 + 1], mapped[(H / 2 * W + W / 2) * 4 + 2]);
 	passed &= pico8;
+	// The same custom palette loader and matching policy is used by GPU Dither.
+	bool custom_dither = write_palette("GIMP Palette\nName: Test\n#\n0 0 0\n255 0 0 red\n");
+	set_video_color(255, 0, 0);
+	new_settings = obs_source_get_settings(filter);
+	obs_data_set_int(new_settings, "dither_palette", 10);
+	obs_data_set_string(new_settings, "dither_palette_file", palette_path);
+	obs_data_set_int(new_settings, "dither_palette_metric", 1);
+	obs_source_update(filter, new_settings);
+	obs_data_release(new_settings);
+	settle();
+	custom_dither &= render_pixels(input, mapped) && pixel_is(mapped, 0xff0000);
+	unlink(palette_path);
+	printf("DITHER_CUSTOM_FILE=%d\n", int(custom_dither));
+	passed &= custom_dither;
 	// Properties must reflect that CPU diffusion does not consume the GPU palette.
 	auto *dither_props = obs_source_properties(filter);
 	auto *dither_mode = dither_props ? obs_properties_get(dither_props, "dither_type") : nullptr;
 	auto *palette_prop = dither_props ? obs_properties_get(dither_props, "dither_palette") : nullptr;
 	auto *color_steps = dither_props ? obs_properties_get(dither_props, "dither_color_steps") : nullptr;
 	bool palette_ui = dither_mode && palette_prop && color_steps &&
-			  obs_property_list_item_count(palette_prop) == 4 && obs_property_visible(palette_prop) &&
+			  obs_property_list_item_count(palette_prop) == 11 && obs_property_visible(palette_prop) &&
 			  !obs_property_visible(color_steps);
 	auto *ui_values = obs_source_get_settings(filter);
 	obs_data_set_int(ui_values, "dither_type", 6); // Floyd-Steinberg CPU
