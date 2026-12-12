@@ -15,6 +15,9 @@ bool retro_video_obs_try_destroy(struct retro_video_obs *state);
 bool retro_video_obs_matches(const struct retro_video_obs *state, const struct retro_video_options *options,
 			     bool full_frame);
 
+bool retro_video_obs_request_keyframe(struct retro_video_obs *state);
+uint64_t retro_video_obs_forced_keyframes(struct retro_video_obs *state);
+
 /* Real video encode/decode. The output is the source-canvas-sized frame,
  * with selectable full-frame or historical 4:3 framing. Holds the last decoded frame until due.
  * false = unavailable/errored; caller may bypass.

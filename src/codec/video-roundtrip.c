@@ -21,7 +21,10 @@ struct retro_video {
 	int64_t pts;
 	uint64_t bytes;
 	uint64_t packets;
-	uint64_t keyframes;
+	uint64_t keyframes, forced_keyframes;
+	int64_t forced_pts;
+	bool force_next;
+	enum retro_video_codec kind;
 };
 
 struct retro_video_preset {
@@ -124,6 +127,8 @@ struct retro_video *retro_video_create(const struct retro_video_options *options
 	if (!ctx)
 		return NULL;
 
+	ctx->forced_pts = AV_NOPTS_VALUE;
+	ctx->kind = options->codec;
 	ctx->encoder = avcodec_alloc_context3(encoder);
 	ctx->decoder = avcodec_alloc_context3(decoder);
 	ctx->input = av_frame_alloc();
@@ -204,6 +209,26 @@ error:
 	return NULL;
 }
 
+bool retro_video_supports_forced_keyframe(enum retro_video_codec codec)
+{
+	return codec == RETRO_VIDEO_H263 || codec == RETRO_VIDEO_MPEG4_PART2 || codec == RETRO_VIDEO_FLV1 ||
+	       codec == RETRO_VIDEO_MPEG1;
+}
+
+bool retro_video_request_keyframe(struct retro_video *ctx)
+{
+	if (!ctx || !retro_video_supports_forced_keyframe(ctx->kind) || ctx->force_next ||
+	    ctx->forced_pts != AV_NOPTS_VALUE)
+		return false;
+	ctx->force_next = true;
+	return true;
+}
+
+uint64_t retro_video_forced_keyframes(const struct retro_video *ctx)
+{
+	return ctx ? ctx->forced_keyframes : 0;
+}
+
 int retro_video_process(struct retro_video *ctx, const uint8_t *rgba, int input_stride, uint8_t *decoded,
 			int decoded_stride)
 {
@@ -241,6 +266,11 @@ int retro_video_process(struct retro_video *ctx, const uint8_t *rgba, int input_
 	if (ctx->encoder->codec_id == AV_CODEC_ID_MJPEG && (ctx->encoder->flags & AV_CODEC_FLAG_QSCALE))
 		ctx->input->quality = ctx->encoder->global_quality;
 	ctx->input->pts = ctx->pts++;
+	ctx->input->pict_type = ctx->force_next ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+	if (ctx->force_next) {
+		ctx->forced_pts = ctx->input->pts;
+		ctx->force_next = false;
+	}
 	if (avcodec_send_frame(ctx->encoder, ctx->input) < 0)
 		return -1;
 
@@ -251,6 +281,11 @@ int retro_video_process(struct retro_video *ctx, const uint8_t *rgba, int input_
 		ctx->packets++;
 		if (ctx->packet->flags & AV_PKT_FLAG_KEY)
 			ctx->keyframes++;
+		if (ctx->forced_pts != AV_NOPTS_VALUE && ctx->packet->pts == ctx->forced_pts) {
+			if (ctx->packet->flags & AV_PKT_FLAG_KEY)
+				++ctx->forced_keyframes;
+			ctx->forced_pts = AV_NOPTS_VALUE;
+		}
 
 		if (avcodec_send_packet(ctx->decoder, ctx->packet) < 0) {
 			av_packet_unref(ctx->packet);

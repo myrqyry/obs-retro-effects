@@ -1050,6 +1050,42 @@ int main(int argc, char **argv)
 	obs_data_release(stopped);
 	printf("RETRO_AUTOMATION_VHS_TRANSPORT=%d\n", int(transport_ok));
 	automation_ok &= transport_ok;
+	// Check the actual worker's packet-confirmation telemetry, not just the
+	// automation mailbox's completion acknowledgement.
+	switch_effect(10, [](obs_data_t *settings) { obs_data_set_int(settings, "codec_type", 1); });
+	auto *codec_props = obs_source_properties(automated);
+	auto *codec_choices = codec_props ? obs_properties_get(codec_props, "codec_type") : nullptr;
+	bool native_codecs = codec_choices && obs_property_list_item_count(codec_choices) > 1;
+	if (codec_props)
+		obs_properties_destroy(codec_props);
+	if (native_codecs) {
+		switch_effect(10, [](obs_data_t *settings) {
+			obs_data_set_int(settings, "codec_type", 3);
+			obs_data_set_bool(settings, "codec_historical_profile", false);
+		});
+		bool forced_ok = render_pixels(input, baseline);
+		auto *before_force = telemetry();
+		forced_ok &= before_force && obs_data_get_bool(before_force, "codec_keyframe_supported") &&
+			     obs_data_get_int(before_force, "codec_confirmed_keyframes") == 0;
+		obs_data_release(before_force);
+		forced_ok &= trigger("codec_force_keyframe", .1) && wait_complete(12);
+		long long confirmed = 0;
+		for (int n = 0; n < 20 && !confirmed; ++n) {
+			settle();
+			forced_ok &= render_pixels(input, afterwards);
+			auto *doc = telemetry();
+			confirmed = doc ? obs_data_get_int(doc, "codec_confirmed_keyframes") : 0;
+			obs_data_release(doc);
+		}
+		forced_ok &= confirmed == 1;
+		switch_effect(10, [](obs_data_t *settings) { obs_data_set_int(settings, "codec_type", 5); });
+		auto *unsupported = telemetry();
+		forced_ok &= unsupported && !obs_data_get_bool(unsupported, "codec_keyframe_supported") &&
+			     !trigger("codec_force_keyframe", .1);
+		obs_data_release(unsupported);
+		printf("RETRO_AUTOMATION_REAL_KEYFRAME=%d CONFIRMED=%lld\n", int(forced_ok), confirmed);
+		automation_ok &= forced_ok;
+	}
 	signal_handler_disconnect(signals, "retro_state_changed", on_state, &completed);
 	obs_source_filter_remove(input, automated);
 	obs_source_release(automated);

@@ -6,6 +6,7 @@
 #include "filters/vhs.h"
 #include "filters/codec.h"
 #include <math.h>
+#include <limits.h>
 #include <string.h>
 #include <util/threading.h>
 
@@ -15,7 +16,7 @@ enum action_kind {
 	ACTION_CATHODE_OFF,
 	ACTION_GLITCH_BURST,
 	ACTION_VHS_FLASH,
-	ACTION_RPZA_KEYFRAME,
+	ACTION_CODEC_KEYFRAME,
 	ACTION_VHS_TRANSPORT,
 };
 struct action_spec {
@@ -56,7 +57,7 @@ struct retro_automation {
 	obs_source_t *source;
 	volatile long slot;
 	volatile long completed, cancelled, rejected;
-	volatile long rpza;
+	volatile long keyframe_supported, confirmed_keyframes;
 	volatile long vhs_transport;
 	enum action_kind running;
 	float elapsed, duration, start;
@@ -89,7 +90,7 @@ static void trigger_action(void *data, calldata_t *call)
 	bool ok = false;
 	if (action && action != ACTION_VHS_TRANSPORT && calldata_get_float(call, "duration", &duration) &&
 	    isfinite(duration) && duration > 0. && duration <= 30. &&
-	    (action != ACTION_RPZA_KEYFRAME || os_atomic_load_long(&a->rpza))) {
+	    (action != ACTION_CODEC_KEYFRAME || os_atomic_load_long(&a->keyframe_supported))) {
 		long idle = os_atomic_load_long(&a->slot);
 		long ms = (long)fmax(1., round(duration * 1000.));
 		if (slot_effect(idle) == actions[action].effect && idle % SLOT_SCALE == 0)
@@ -136,6 +137,10 @@ static void get_telemetry(void *data, calldata_t *call)
 	obs_data_set_int(doc, "version", 1);
 	obs_data_set_int(doc, "effect", slot_effect(slot));
 	obs_data_set_bool(doc, "busy", slot % SLOT_SCALE != 0);
+	if (slot_effect(slot) == RETRO_FILTER_CODEC) {
+		obs_data_set_bool(doc, "codec_keyframe_supported", os_atomic_load_long(&a->keyframe_supported) != 0);
+		obs_data_set_int(doc, "codec_confirmed_keyframes", os_atomic_load_long(&a->confirmed_keyframes));
+	}
 	obs_data_set_int(doc, "completed", os_atomic_load_long(&a->completed));
 	obs_data_set_int(doc, "cancelled", os_atomic_load_long(&a->cancelled));
 	obs_data_set_int(doc, "rejected", os_atomic_load_long(&a->rejected));
@@ -174,9 +179,9 @@ void retro_automation_effect_changed(retro_effects_filter_data_t *filter)
 	int effect = filter->active_filter;
 	if (effect < 1 || effect >= SLOT_EFFECTS)
 		effect = 0;
-	bool rpza = effect == RETRO_FILTER_CODEC && filter->active_filter_data &&
-		    ((codec_filter_data_t *)filter->active_filter_data)->codec_type == CODEC_TYPE_RPZA;
-	os_atomic_store_long(&a->rpza, rpza);
+	bool supported = effect == RETRO_FILTER_CODEC && filter->active_filter_data &&
+			 codec_can_force_keyframe(((codec_filter_data_t *)filter->active_filter_data)->codec_type);
+	os_atomic_store_long(&a->keyframe_supported, supported);
 	if (effect == RETRO_FILTER_VHS && filter->active_filter_data)
 		os_atomic_store_long(&a->vhs_transport,
 				     ((vhs_filter_data_t *)filter->active_filter_data)->osd.transport);
@@ -211,6 +216,10 @@ void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
 	if (!a || !filter->active_filter_data || !isfinite(seconds) || seconds < 0.f)
 		return;
 	int effect = filter->active_filter;
+	if (effect == RETRO_FILTER_CODEC) {
+		uint64_t count = codec_confirmed_keyframes(filter->active_filter_data);
+		os_atomic_store_long(&a->confirmed_keyframes, count > LONG_MAX ? LONG_MAX : (long)count);
+	}
 	long slot = os_atomic_load_long(&a->slot);
 	long idle = slot_base(slot);
 	if (slot_effect(slot) != effect || slot == idle)
@@ -250,13 +259,13 @@ void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
 			finish(a, effect);
 			return;
 		}
-		case ACTION_RPZA_KEYFRAME: {
+		case ACTION_CODEC_KEYFRAME: {
 			codec_filter_data_t *codec = filter->active_filter_data;
-			if (codec->codec_type != CODEC_TYPE_RPZA) {
+			if (!codec_can_force_keyframe(codec->codec_type)) {
 				a->running = ACTION_NONE;
 				os_atomic_inc_long(&a->cancelled);
 				os_atomic_store_long(&a->slot, idle);
-				emit_state(a, ACTION_RPZA_KEYFRAME, "cancelled", effect);
+				emit_state(a, ACTION_CODEC_KEYFRAME, "cancelled", effect);
 				return;
 			}
 			codec->automation_keyframe = true;

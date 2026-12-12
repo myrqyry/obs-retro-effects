@@ -41,6 +41,34 @@ static void input_frame(uint8_t *pixels, int w, int h, int frame)
 	}
 }
 
+static void verify_forced_keyframe(enum retro_video_codec kind)
+{
+	struct retro_video_options opts = retro_video_default_options(kind);
+	opts.gop_size = 120;
+	struct retro_video *v = retro_video_create(&opts);
+	assert(v);
+	size_t bytes = (size_t)opts.width * opts.height * 4;
+	uint8_t *in = malloc(bytes), *out = malloc(bytes);
+	assert(in && out);
+	input_frame(in, opts.width, opts.height, 0);
+	for (int i = 0; i < 6; ++i)
+		assert(retro_video_process(v, in, opts.width * 4, out, opts.width * 4) >= 0);
+	uint64_t before = retro_video_encoded_keyframes(v);
+	assert(before == 1);
+	assert(retro_video_request_keyframe(v));
+	assert(!retro_video_request_keyframe(v));
+	for (int i = 0; i < 5; ++i)
+		assert(retro_video_process(v, in, opts.width * 4, out, opts.width * 4) >= 0);
+	printf("FORCED_CODEC_%d keyframes=%llu confirmed=%llu\n", kind,
+	       (unsigned long long)retro_video_encoded_keyframes(v),
+	       (unsigned long long)retro_video_forced_keyframes(v));
+	assert(retro_video_encoded_keyframes(v) == before + 1);
+	assert(retro_video_forced_keyframes(v) == 1);
+	retro_video_destroy(v);
+	free(in);
+	free(out);
+}
+
 static uint64_t verify(enum retro_video_codec codec, int bitrate, int *decoded_frames)
 {
 	const int w = 176, h = 144;
@@ -226,6 +254,9 @@ int main(void)
 		free(output);
 		free(input);
 	}
+	for (int i = RETRO_VIDEO_H263; i <= RETRO_VIDEO_MJPEG; ++i)
+		if (retro_video_supports_forced_keyframe((enum retro_video_codec)i))
+			verify_forced_keyframe((enum retro_video_codec)i);
 	verify_extra_encoder_options();
 	verify_msvideo1_rgb_channels();
 	printf("RGB555_UNSUPPORTED_CHROMA_WARNINGS=%d\n", unsupported_rgb555_chroma_warnings);

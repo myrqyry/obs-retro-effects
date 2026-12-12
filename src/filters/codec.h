@@ -83,6 +83,9 @@ struct codec_filter_data {
 #endif
 };
 
+bool codec_can_force_keyframe(uint32_t type);
+uint64_t codec_confirmed_keyframes(const codec_filter_data_t *filter);
+
 extern void codec_create(retro_effects_filter_data_t *filter);
 extern void codec_destroy(retro_effects_filter_data_t *filter);
 extern void codec_unset_settings(retro_effects_filter_data_t *filter);

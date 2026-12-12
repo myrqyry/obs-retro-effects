@@ -52,6 +52,10 @@ void retro_video_destroy(struct retro_video *video);
  */
 int retro_video_process(struct retro_video *video, const uint8_t *rgba, int rgba_stride, uint8_t *decoded,
 			int decoded_stride);
+/* Request an I picture on the next input; confirmation uses packet PTS and KEY flag. */
+bool retro_video_supports_forced_keyframe(enum retro_video_codec codec);
+bool retro_video_request_keyframe(struct retro_video *video);
+uint64_t retro_video_forced_keyframes(const struct retro_video *video);
 uint64_t retro_video_encoded_bytes(const struct retro_video *video);
 uint64_t retro_video_encoded_packets(const struct retro_video *video);
 uint64_t retro_video_encoded_keyframes(const struct retro_video *video);

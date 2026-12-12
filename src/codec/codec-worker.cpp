@@ -19,7 +19,8 @@ struct codec_worker {
     std::thread thread;
     bool stop=false, queued=false, ready=false;
     std::atomic<bool> fault{false}, retiring{false}, finished{false};
-    std::atomic<uint64_t> dropped{0};
+    std::atomic<uint64_t> dropped{0}, forced_keyframes{0};
+    std::atomic<bool> force_next{false};
     struct codec_worker_stats stats{};
     explicit codec_worker(const retro_video_options &o)
         : options(o), row(size_t(o.width)*4),
@@ -49,9 +50,14 @@ static void run_worker(codec_worker *w)
 			    codec = retro_video_create(&w->options);
 			    restarted = codec && recovering;
 		    }
+		    uint64_t before = retro_video_forced_keyframes(codec);
+		    if (codec && w->force_next.exchange(false) && !retro_video_request_keyframe(codec))
+			    w->force_next.store(true);
 		    rc = codec ? retro_video_process(codec, w->active.data(), int(w->row), w->scratch.data(),
 						     int(w->row))
 			       : -1;
+		    if (codec)
+			    w->forced_keyframes.fetch_add(retro_video_forced_keyframes(codec) - before);
 		    if (rc < 0) {
 			    retro_video_destroy(codec);
 			    codec = nullptr;
@@ -120,6 +126,19 @@ bool codec_worker_try_stop(codec_worker *w)
 	}
 	return false;
 }
+bool codec_worker_request_keyframe(codec_worker *w)
+{
+	if (!w || w->retiring.load() || !retro_video_supports_forced_keyframe(w->options.codec))
+		return false;
+	bool expected = false;
+	return w->force_next.compare_exchange_strong(expected, true);
+}
+
+uint64_t codec_worker_forced_keyframes(codec_worker *w)
+{
+	return w ? w->forced_keyframes.load() : 0;
+}
+
 bool codec_worker_submit(codec_worker *w,const uint8_t *pixels,int stride)
 {
 	if (!w || !pixels || w->retiring.load() || stride < int(w->row))
@@ -158,5 +177,8 @@ struct codec_worker_stats codec_worker_stats(codec_worker *w)
 {
     if(!w)return {};
     std::lock_guard<std::mutex> guard(w->lock);
-    auto s=w->stats;s.dropped=w->dropped.load();return s;
+    auto s = w->stats;
+    s.dropped = w->dropped.load();
+    s.forced_keyframes = w->forced_keyframes.load();
+    return s;
 }

@@ -26,6 +26,12 @@ int main()
     assert(stats.submitted>0 && stats.completed>0 && stats.dropped>0 && stats.max_pending==1);
     printf("BOUNDED_WORKER submitted=%llu completed=%llu dropped=%llu\n",
            (unsigned long long)stats.submitted,(unsigned long long)stats.completed,(unsigned long long)stats.dropped);
+    assert(codec_worker_request_keyframe(w));
+    for (int i = 0; i < 500 && codec_worker_stats(w).forced_keyframes == 0; i++) {
+	    codec_worker_submit(w, input.data(), 64 * 4);
+	    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    assert(codec_worker_stats(w).forced_keyframes == 1);
     codec_worker_destroy(w);
     opts.bitrate=0;
     w=codec_worker_create(&opts);assert(w);

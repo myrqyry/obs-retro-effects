@@ -26,6 +26,18 @@ extern "C" int retro_video_process(retro_video *, const uint8_t *, int, uint8_t 
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	return 1;
 }
+extern "C" bool retro_video_supports_forced_keyframe(enum retro_video_codec)
+{
+	return true;
+}
+extern "C" bool retro_video_request_keyframe(retro_video *)
+{
+	return true;
+}
+extern "C" uint64_t retro_video_forced_keyframes(const retro_video *)
+{
+	return 0;
+}
 extern "C" void retro_video_destroy(retro_video *v)
 {
 	if (!v)

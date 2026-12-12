@@ -197,6 +197,16 @@ static bool composite(struct retro_video_obs *s,gs_texture_t *dry,gs_texture_t *
 	gs_blend_state_pop();return ok;
 }
 
+bool retro_video_obs_request_keyframe(struct retro_video_obs *state)
+{
+	return state && !state->retiring && codec_worker_request_keyframe(state->worker);
+}
+
+uint64_t retro_video_obs_forced_keyframes(struct retro_video_obs *state)
+{
+	return state && !state->retiring ? codec_worker_forced_keyframes(state->worker) : 0;
+}
+
 bool retro_video_obs_render(struct retro_video_obs *s, gs_texrender_t *input, gs_texrender_t *output, uint32_t width,
 			    uint32_t height, bool encode_frame, int wet, bool alpha)
 {

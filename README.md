@@ -130,9 +130,9 @@ Supported actions:
 | `cathode_off` | Cathode Boot | Animate runtime progress toward 100% |
 | `glitch_burst` | Digital Glitch | Reroll bands and temporarily use full glitch amount |
 | `vhs_osd_flash` | VHS | Temporarily show full device status, even when OSD is hidden |
-| `codec_force_keyframe` | Codec, RPZA shader mode | Arm a fresh keyframe for the next render |
+| `codec_force_keyframe` | Codec, supported modes | Arm a fresh RPZA frame or request an encoder I picture |
 
-Durations must be finite and greater than zero, up to 30 seconds. The RPZA
+Durations must be finite and greater than zero, up to 30 seconds. The codec keyframe
 action validates duration but does not use it as a timer. Each filter accepts
 at most one queued or running action; other calls fail immediately. Actions
 are consumed on the video tick, not on the calling thread. A filter type
@@ -143,7 +143,7 @@ Burst and OSD overrides do not rewrite saved scene settings.
 Subscribe to the per-source `retro_state_changed` signal for `action`,
 `state` (started, completed, cancelled), and numeric `effect`. Signals
 run on the OBS video/update thread: handlers should remain short and
-marshal UI work to the frontend thread. RPZA completion means the keyframe
+marshal UI work to the frontend thread. Codec completion means the keyframe
 request has been armed, not that output pixels have already been presented.
 Telemetry version 1 reports `effect`, `busy`, `completed`, `cancelled`,
 and `rejected` action counters since filter creation; it is not codec or
@@ -166,8 +166,20 @@ thread (normally the frontend UI thread), not from video/render or signal
 callbacks, and do not overlap it with an effect switch or another controller
 settings edit. The idle check is not a transaction across independent callers.
 
-Real FFmpeg keyframe forcing, worker-performance telemetry, and a separate
-obs-websocket vendor bridge are not implemented.
+The keyframe action supports RPZA plus real H.263, MPEG-4 Part 2, FLV1 and
+MPEG-1 when native codecs are enabled. The worker requests an I picture
+on the next input it processes, without recreating the encoder. The
+actual packet PTS and key flag confirm the request. Requests can coalesce
+or be lost on encoder failure/reconfiguration; action completion means
+armed, not packet confirmation. Codec telemetry adds
+`codec_keyframe_supported` and `codec_confirmed_keyframes` (confirmed
+requested packets from the current worker, reset on replacement). SVQ1
+did not honor the request in qualification; Cinepak and MS Video 1 are
+not qualified, and MJPEG is already intra-only. Unsupported modes reject
+the action.
+
+General worker-performance telemetry and a separate obs-websocket
+vendor bridge are not implemented.
 
 ## Building and testing
 

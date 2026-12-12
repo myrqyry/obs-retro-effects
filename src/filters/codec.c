@@ -198,11 +198,33 @@ static int codec_read_extra(obs_data_t *settings, const struct codec_ui_profile 
 }
 #endif
 
+bool codec_can_force_keyframe(uint32_t type)
+{
+	if (type == CODEC_TYPE_RPZA)
+		return true;
+#ifdef ENABLE_VIDEO_CODECS
+	return retro_video_supports_forced_keyframe(codec_video_kind(type));
+#else
+	return false;
+#endif
+}
+
+uint64_t codec_confirmed_keyframes(const codec_filter_data_t *filter)
+{
+#ifdef ENABLE_VIDEO_CODECS
+	return filter ? retro_video_obs_forced_keyframes(filter->video) : 0;
+#else
+	UNUSED_PARAMETER(filter);
+	return 0;
+#endif
+}
+
 void codec_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 {
 	codec_filter_data_t *filter = data->active_filter_data;
+	uint32_t previous_type = filter->codec_type;
 	filter->codec_type = (uint32_t)obs_data_get_int(settings, "codec_type");
-	if (filter->codec_type != CODEC_TYPE_RPZA)
+	if (filter->codec_type != previous_type)
 		filter->automation_keyframe = false;
 	filter->px_scale = (float)obs_data_get_double(settings, "codec_px_scale");
 	filter->colors_per_channel = (int)obs_data_get_int(settings, "codec_colors_per_channel");
@@ -643,6 +665,10 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 			filter->video = retro_video_obs_create(&options, full_frame);
 			filter->video_due = true;
 			filter->video_elapsed = 0.0f;
+		}
+		if (filter->automation_keyframe && retro_video_obs_request_keyframe(filter->video)) {
+			filter->automation_keyframe = false;
+			filter->video_due = true;
 		}
 		if (!retro_video_obs_render(filter->video, base->input_texrender, base->output_texrender, base->width,
 					    base->height, filter->video_due, filter->video_wet, filter->video_alpha)) {

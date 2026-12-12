@@ -263,3 +263,19 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   34/34 and codec-disabled 21/21; formatting and diff checks clean.
 - Still open: native real-codec keyframe forcing, worker telemetry,
   cross-plugin/websocket integration, and lifecycle concurrency qualification.
+
+## Authentic codec keyframe automation — 2026-12-11
+
+- E-71 continuation: request actual FFmpeg I pictures in H.263, MPEG-4
+  Part 2, FLV1 and MPEG-1. Confirmation matches packet PTS to the
+  requested input PTS and requires AV_PKT_FLAG_KEY. No codec restart.
+- Worker owns the request and publishes confirmed counts atomically.
+  OBS procedure arms the request; current-worker confirmation is separate
+  telemetry. Requests may coalesce or be lost on error/reconfiguration.
+- Direct regression initially failed to compile without the API; tests
+  then confirmed one additional keyframe per supported encoder. SVQ1
+  ignored the request and is explicitly unsupported; Cinepak/MS Video 1
+  unqualified, MJPEG already intra-only. Worker and native MPEG-4 OBS
+  procedure-to-confirmed-packet paths passed, including rejection of SVQ1.
+- Linux codec-enabled 34/34, codec-disabled 21/21, formatting/diff clean.
+  Cross-platform qualification and general worker telemetry remain open.
