@@ -47,7 +47,9 @@ using this fork's existing filter lifecycle rather than a global wrapper.
 
 ## Introduction
 
-Retro Effects is an OBS plug-in that provides several filters to simulate retro hardware (e.g.- CRTs, NTSC Signals, etc...) giving your OBS sources an authentic retro look/feel. Retro Effects provides the following filters. This fork extends Dither, Retro Codec, and VHS while retaining the upstream filters.
+Retro Effects is an OBS plug-in that provides several filters to simulate retro hardware (e.g.- CRTs, NTSC Signals, etc...) giving your OBS sources an authentic retro look/feel. Retro Effects provides the following filters.
+
+Every effect has a shared **Effect mix** slider (0–100%): 0% displays the live input, 100% retains the original effect output, and intermediate values blend in linear color space. The effect continues processing at 0% to retain temporal state, and the mix remains set when changing effect types. This fork extends Dither, Retro Codec, and VHS while retaining the upstream filters.
 
 
 - [Chromatic Aberration](#chromatic-aberration)
