@@ -18,13 +18,16 @@ include(helpers)
 add_library(${CMAKE_PROJECT_NAME} MODULE)
 
 find_package(libobs REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
+find_package(Threads REQUIRED)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs Threads::Threads)
 target_sources(
   ${PROJECT_NAME}
   PRIVATE
     src/filters/dither-diffusion.h
     src/filters/dither-cpu-render.c
     src/filters/dither-cpu-render.h
+    src/filters/dither-worker.cpp
+    src/filters/dither-worker.h
     src/filters/vhs-osd.c
     src/filters/vhs-osd.h
 )
@@ -88,6 +91,18 @@ if(BUILD_TESTING)
     target_link_libraries(test_dither_diffusion PRIVATE m)
   endif()
   add_test(NAME dither_diffusion COMMAND test_dither_diffusion)
+  add_executable(
+    test_dither_worker
+    tests/test-dither-worker.cpp
+    src/filters/dither-worker.cpp
+    src/filters/dither-diffusion.c
+  )
+  target_link_libraries(test_dither_worker PRIVATE Threads::Threads)
+  if(UNIX)
+    target_link_libraries(test_dither_worker PRIVATE m)
+  endif()
+  add_test(NAME dither_worker COMMAND test_dither_worker)
+  set_tests_properties(dither_worker PROPERTIES TIMEOUT 15)
   if(ENABLE_RUST_DITHER)
     add_executable(test_dither_rust_parity tests/test-dither-rust-parity.c src/filters/dither-diffusion.c)
     target_compile_definitions(test_dither_rust_parity PRIVATE _POSIX_C_SOURCE=200809L)

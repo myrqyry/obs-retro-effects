@@ -201,9 +201,10 @@ passed **6/6**. Installed-path checks covered OSD, dithering, H.263
 and MJPEG. This is **not** a public release or cross-platform
 certification.
 
-- CPU error diffusion needs synchronous GPU readback, CPU processing
-  and upload. The codec gallery now uses a bounded background worker, with
-  deferred GPU staging; mapping and reconfiguration can still stall.
+- CPU error diffusion uses a bounded background worker and deferred GPU
+  staging. Mapping and upload can still stall on the graphics driver;
+  the codec gallery also uses a bounded worker with deferred staging, and
+  codec reconfiguration can still stall.
   Long-session streaming performance and latency remain unverified.
 - The VHS OSD counter and transport are **simulated**, not linked to
   playback of the underlying OBS source. The glyphs/layout are
@@ -361,8 +362,14 @@ Reference: R. Ulichney, "Filter Design for Void-and-Cluster Dither Arrays",
 SID 1994, https://cv.ulichney.com/papers/1994-filter-design.pdf.
 
 **Performance:** GPU ordered modes are single-pass. Error diffusion
-requires an additional GPU-to-CPU readback, a sequential CPU propagation
-pass, and a nearest-neighbor texture upload for each frame. Dither size
+uses deferred GPU readback, a sequential CPU propagation pass on a
+worker thread, and nearest-neighbor texture upload of completed results.
+The pipeline retains at most one staged frame and one worker job/result.
+While busy it repeats the most recent compatible processed output; until
+the first compatible result arrives it passes through the current source.
+Changing diffusion settings or source dimensions discards outdated results.
+The worker never calls graphics APIs, and resizing does not join it.
+Filter destruction joins the bounded outstanding job. Dither size
 is at least 1 px in these CPU modes, and processing resolution is capped
 to 1024 logical pixels on either axis to limit work on high-resolution
 sources. The default C kernel now keeps a persistent three-scanline RGB
@@ -372,7 +379,10 @@ allocation is required by the OBS C path; the optional Rust kernel is
 unchanged. Its pixel results remain byte-for-byte equal to Rust across 384
 parity fixtures. On the development PC, native 1024×576 CPU-only diffusion
 measured roughly 16–23 ms per frame (not including OBS readback/upload).
-Do not assume 60 fps or zero latency; use larger dither pixels to reduce CPU work.
+This is historical kernel-only timing, not a measurement of the new pipeline.
+Do not assume 60 fps or zero latency: staging and mapping occur on separate
+video ticks, but driver mapping/upload may block. Use larger dither pixels
+to reduce CPU work.
 The GPU-based modes have no CPU readback requirement.
 
 Older ordered/unordered mode IDs and their saved settings are preserved.

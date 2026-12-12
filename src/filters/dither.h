@@ -57,8 +57,11 @@ struct dither_filter_data {
 	gs_texrender_t *diffusion_prepass;
 	gs_stagesurf_t *diffusion_stage;
 	gs_texture_t *diffusion_texture;
-	uint8_t *diffusion_source, *diffusion_output;
-	float *diffusion_scratch;
+	uint8_t *diffusion_output;
+	struct dither_worker *diffusion_worker;
+	uint64_t diffusion_generation;
+	bool diffusion_ready, diffusion_staged;
+	uint32_t diffusion_stage_frame, diffusion_source_width, diffusion_source_height;
 	int diffusion_width, diffusion_height;
 
 	uint32_t dither_type;

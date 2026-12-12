@@ -18,6 +18,7 @@ void dither_create(retro_effects_filter_data_t *filter)
 void dither_destroy(retro_effects_filter_data_t *filter)
 {
 	dither_filter_data_t *data = filter->active_filter_data;
+	dither_cpu_stop_worker(data);
 	obs_enter_graphics();
 	if (data->effect_dither)
 		gs_effect_destroy(data->effect_dither);
@@ -52,6 +53,7 @@ void dither_unset_settings(retro_effects_filter_data_t *filter)
 void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 {
 	dither_filter_data_t *filter = data->active_filter_data;
+	const dither_filter_data_t previous = *filter;
 	/* OBS previously stored fractional size values. Quantize them at the
 	 * settings boundary so UI, saved presets, and both render paths agree.
 	 * Clamp before converting to int; NaN also falls back to the minimum. */
@@ -94,6 +96,12 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	filter->gamma = (float)obs_data_get_double(settings, "dither_gamma");
 	filter->offset.x = (float)obs_data_get_double(settings, "dither_offset_x");
 	filter->offset.y = (float)obs_data_get_double(settings, "dither_offset_y");
+	if (previous.dither_type != filter->dither_type || previous.dither_size != filter->dither_size ||
+	    previous.color_steps != filter->color_steps || previous.monochromatic != filter->monochromatic ||
+	    previous.contrast != filter->contrast || previous.gamma != filter->gamma ||
+	    previous.offset.x != filter->offset.x || previous.offset.y != filter->offset.y ||
+	    previous.round_to_pixel != filter->round_to_pixel)
+		dither_cpu_invalidate(filter);
 	if (filter->reload_effect) {
 		filter->reload_effect = false;
 		dither_load_effect(filter);

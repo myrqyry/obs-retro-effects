@@ -109,3 +109,24 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   Existing full-strength rendering is unchanged for the tested effects.
   Partial-alpha compositing, HDR, Windows/macOS and hardware-GPU timing
   were not separately qualified.
+
+## Asynchronous CPU diffusion — 2026-12-11
+
+- E-21: Floyd–Steinberg, Atkinson and Sierra Lite now run their unchanged
+  C or opt-in Rust kernel on a per-filter worker. CPU handoff uses
+  try-locks, owned buffers, one worker job/result and one staged frame;
+  busy filters hold the last compatible result rather than wait for CPU
+  processing. Before a compatible result exists, the input passes through.
+- Stage and map occur on different video ticks. Only the render thread
+  accesses textures and graphics APIs. Settings and geometry invalidate
+  old generations; resize never joins a worker. Destroy joins outstanding
+  bounded work. Driver mapping/upload and destruction may still block.
+- Worker tests compare every diffusion method to the synchronous kernel
+  with padded stride, alpha, input ownership, backpressure and stale-result
+  rejection. The native OBS render suite exercises all 12 dither modes,
+  large logical pixels and the Rust implementation when enabled.
+- Codec-enabled Linux: 32/32. Rust Linux: 21/21. Codec-disabled parallel
+  run: 19/20; its existing codec SDR graphics test returned black once,
+  then passed five consecutive isolated reruns and the complete serial suite
+  (20/20). Hardware-GPU latency,
+  throughput, long-session performance and Windows/macOS are unqualified.

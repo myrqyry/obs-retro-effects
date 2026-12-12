@@ -1,0 +1,122 @@
+#include "dither-worker.h"
+extern "C" {
+#include "dither-diffusion.h"
+}
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
+namespace {
+constexpr int max_axis = 1024;
+enum class State { idle, queued, running, ready };
+} // namespace
+
+struct dither_worker {
+	std::mutex mutex;
+	std::condition_variable wake;
+	std::thread thread;
+	State state = State::idle;
+	bool stop = false, succeeded = false;
+	int width = 0, height = 0, levels = 1, method = 1;
+	uint64_t generation = 0;
+	uint8_t input[max_axis * max_axis * 4];
+	uint8_t output[max_axis * max_axis * 4];
+#ifndef RETRO_RUST_DITHER_KERNEL
+	float scratch[max_axis * 9];
+#endif
+
+	void run()
+	{
+		std::unique_lock<std::mutex> lock(mutex);
+		for (;;) {
+			wake.wait(lock, [&] { return stop || state == State::queued; });
+			if (stop)
+				return;
+			state = State::running;
+			lock.unlock();
+#ifdef RETRO_RUST_DITHER_KERNEL
+			const bool ok = retro_dither_diffuse(input, width, height, width * 4, output, width * 4, levels,
+							     static_cast<retro_dither_diffusion_method>(method));
+#else
+			const bool ok = retro_dither_diffuse_with_scratch(
+				input, width, height, width * 4, output, width * 4, levels,
+				static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9);
+#endif
+			lock.lock();
+			succeeded = ok;
+			state = State::ready;
+		}
+	}
+};
+
+dither_worker *dither_worker_create(void)
+{
+	dither_worker *worker = nullptr;
+	try {
+		worker = new dither_worker;
+		worker->thread = std::thread([worker] { worker->run(); });
+		return worker;
+	} catch (...) {
+		delete worker;
+		return nullptr;
+	}
+}
+
+void dither_worker_destroy(dither_worker *worker)
+{
+	if (!worker)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(worker->mutex);
+		worker->stop = true;
+	}
+	worker->wake.notify_one();
+	worker->thread.join();
+	delete worker;
+}
+
+bool dither_worker_idle(dither_worker *worker)
+{
+	if (!worker)
+		return false;
+	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
+	return lock.owns_lock() && worker->state == State::idle;
+}
+
+bool dither_worker_submit(dither_worker *worker, const uint8_t *pixels, int stride, int width, int height, int levels,
+			  int method, uint64_t generation)
+{
+	if (!worker || !pixels || width < 1 || height < 1 || width > max_axis || height > max_axis ||
+	    stride < width * 4 || levels < 1 || levels > 255 || method < 1 || method > 3)
+		return false;
+	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
+	if (!lock.owns_lock() || worker->state != State::idle)
+		return false;
+	for (int y = 0; y < height; ++y)
+		memcpy(worker->input + (size_t)y * width * 4, pixels + (size_t)y * stride, (size_t)width * 4);
+	worker->width = width;
+	worker->height = height;
+	worker->levels = levels;
+	worker->method = method;
+	worker->generation = generation;
+	worker->state = State::queued;
+	lock.unlock();
+	worker->wake.notify_one();
+	return true;
+}
+
+bool dither_worker_take(dither_worker *worker, uint8_t *pixels, int width, int height, uint64_t generation)
+{
+	if (!worker || !pixels)
+		return false;
+	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
+	if (!lock.owns_lock() || worker->state != State::ready)
+		return false;
+	const bool ok = worker->succeeded && worker->width == width && worker->height == height &&
+			worker->generation == generation;
+	if (ok)
+		memcpy(pixels, worker->output, (size_t)width * height * 4);
+	worker->state = State::idle;
+	return ok;
+}
