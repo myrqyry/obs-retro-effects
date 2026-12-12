@@ -5,6 +5,12 @@
 #include "filters/digital-glitch.h"
 #include "filters/vhs.h"
 #include "filters/codec.h"
+#include "filters/dither.h"
+#include "filters/dither-worker.h"
+#include "codec/codec-worker.h"
+#ifdef ENABLE_VIDEO_CODECS
+#include "codec/video-obs.h"
+#endif
 #include <math.h>
 #include <limits.h>
 #include <string.h>
@@ -53,12 +59,23 @@ static long slot_base(long slot)
 {
 	return slot - slot % SLOT_SCALE;
 }
+enum worker_kind { WORKER_NONE, WORKER_CODEC, WORKER_DIFFUSION };
+struct worker_snapshot {
+	long epoch;
+	enum worker_kind kind;
+	uint32_t frame;
+	struct codec_worker_stats codec;
+	struct dither_worker_stats diffusion;
+};
 struct retro_automation {
 	obs_source_t *source;
 	volatile long slot;
 	volatile long completed, cancelled, rejected;
 	volatile long keyframe_supported, confirmed_keyframes;
 	volatile long vhs_transport;
+	pthread_mutex_t snapshot_lock;
+	bool snapshot_lock_ready;
+	struct worker_snapshot snapshot;
 	enum action_kind running;
 	float elapsed, duration, start;
 };
@@ -129,6 +146,81 @@ static void apply_named_preset(void *data, calldata_t *call)
 	calldata_set_bool(call, "ok", ok);
 }
 
+static void publish_worker_snapshot(struct retro_automation *a, retro_effects_filter_data_t *filter)
+{
+	if (!a->snapshot_lock_ready)
+		return;
+	struct worker_snapshot next = {0};
+	next.epoch = slot_base(os_atomic_load_long(&a->slot));
+	next.frame = filter->base->frame;
+	if (filter->active_filter == RETRO_FILTER_DITHER) {
+		dither_filter_data_t *dither = filter->active_filter_data;
+		if (dither->dither_type >= DITHER_TYPE_FLOYD && dither->dither_type <= DITHER_TYPE_SIERRA_LITE &&
+		    dither->diffusion_worker) {
+			if (!dither_worker_try_stats(dither->diffusion_worker, &next.diffusion))
+				return;
+			next.kind = WORKER_DIFFUSION;
+		}
+	}
+#ifdef ENABLE_VIDEO_CODECS
+	else if (filter->active_filter == RETRO_FILTER_CODEC) {
+		codec_filter_data_t *codec = filter->active_filter_data;
+		if (codec->codec_type != CODEC_TYPE_RPZA && codec->video) {
+			if (!retro_video_obs_try_stats(codec->video, &next.codec))
+				return;
+			next.kind = WORKER_CODEC;
+		}
+	}
+#endif
+	/* The video thread never waits for a caller, and the caller never
+	 * receives a pointer to a worker that can be retired or destroyed. */
+	if (pthread_mutex_trylock(&a->snapshot_lock) == 0) {
+		a->snapshot = next;
+		pthread_mutex_unlock(&a->snapshot_lock);
+	}
+}
+
+static long long json_counter(uint64_t value)
+{
+	return value > LLONG_MAX ? LLONG_MAX : (long long)value;
+}
+
+static void append_worker_snapshot(struct retro_automation *a, obs_data_t *doc, long slot)
+{
+	if (!a->snapshot_lock_ready)
+		return;
+	pthread_mutex_lock(&a->snapshot_lock);
+	struct worker_snapshot snapshot = a->snapshot;
+	pthread_mutex_unlock(&a->snapshot_lock);
+	if (snapshot.epoch != slot_base(slot) || snapshot.kind == WORKER_NONE)
+		return;
+	obs_data_t *worker = obs_data_create();
+	obs_data_set_int(worker, "sample_frame", snapshot.frame);
+#define COUNTER(stats, field) obs_data_set_int(worker, #field, json_counter((stats).field))
+#define STATE(stats, field) obs_data_set_bool(worker, #field, (stats).field)
+#define COMMON(stats) do { 	COUNTER(stats, submitted); COUNTER(stats, completed); COUNTER(stats, dropped); COUNTER(stats, errors); 	COUNTER(stats, pending); COUNTER(stats, max_pending); STATE(stats, running); STATE(stats, ready); 	obs_data_set_double(worker, "processing_ms", (double)(stats).processing_ns / 1000000.0); 	obs_data_set_double(worker, "last_processing_ms", (double)(stats).last_processing_ns / 1000000.0); } while (0)
+	if (snapshot.kind == WORKER_CODEC) {
+		obs_data_set_string(worker, "kind", "codec");
+		COMMON(snapshot.codec);
+		COUNTER(snapshot.codec, recovered);
+		COUNTER(snapshot.codec, encoded_bytes);
+		COUNTER(snapshot.codec, encoded_packets);
+		COUNTER(snapshot.codec, encoded_keyframes);
+		COUNTER(snapshot.codec, forced_keyframes);
+		obs_data_set_double(worker, "encoded_bitrate_bps", snapshot.codec.encoded_bitrate);
+	} else {
+		obs_data_set_string(worker, "kind", "diffusion");
+		COMMON(snapshot.diffusion);
+		COUNTER(snapshot.diffusion, consumed);
+		COUNTER(snapshot.diffusion, stale);
+	}
+#undef COMMON
+#undef STATE
+#undef COUNTER
+	obs_data_set_obj(doc, "worker", worker);
+	obs_data_release(worker);
+}
+
 static void get_telemetry(void *data, calldata_t *call)
 {
 	struct retro_automation *a = data;
@@ -146,6 +238,7 @@ static void get_telemetry(void *data, calldata_t *call)
 	obs_data_set_int(doc, "rejected", os_atomic_load_long(&a->rejected));
 	if (slot_effect(slot) == RETRO_FILTER_VHS)
 		obs_data_set_int(doc, "vhs_transport", os_atomic_load_long(&a->vhs_transport));
+	append_worker_snapshot(a, doc, slot);
 	calldata_set_string(call, "json", obs_data_get_json(doc));
 	obs_data_release(doc);
 }
@@ -154,6 +247,7 @@ struct retro_automation *retro_automation_create(retro_effects_filter_data_t *fi
 {
 	struct retro_automation *a = bzalloc(sizeof(*a));
 	a->source = filter->base->context;
+	a->snapshot_lock_ready = pthread_mutex_init(&a->snapshot_lock, NULL) == 0;
 	proc_handler_t *ph = obs_source_get_proc_handler(a->source);
 	signal_handler_t *sh = obs_source_get_signal_handler(a->source);
 	signal_handler_add(sh, "void retro_state_changed(string action, string state, int effect)");
@@ -168,6 +262,8 @@ struct retro_automation *retro_automation_create(retro_effects_filter_data_t *fi
 
 void retro_automation_destroy(struct retro_automation *a)
 {
+	if (a && a->snapshot_lock_ready)
+		pthread_mutex_destroy(&a->snapshot_lock);
 	bfree(a);
 }
 
@@ -216,6 +312,7 @@ void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
 	if (!a || !filter->active_filter_data || !isfinite(seconds) || seconds < 0.f)
 		return;
 	int effect = filter->active_filter;
+	publish_worker_snapshot(a, filter);
 	if (effect == RETRO_FILTER_CODEC) {
 		uint64_t count = codec_confirmed_keyframes(filter->active_filter_data);
 		os_atomic_store_long(&a->confirmed_keyframes, count > LONG_MAX ? LONG_MAX : (long)count);

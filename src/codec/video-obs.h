@@ -1,6 +1,7 @@
 #pragma once
 
 #include "video-roundtrip.h"
+#include "codec-worker.h"
 
 #include <obs-module.h>
 #include <stdbool.h>
@@ -17,6 +18,7 @@ bool retro_video_obs_matches(const struct retro_video_obs *state, const struct r
 
 bool retro_video_obs_request_keyframe(struct retro_video_obs *state);
 uint64_t retro_video_obs_forced_keyframes(struct retro_video_obs *state);
+bool retro_video_obs_try_stats(struct retro_video_obs *state, struct codec_worker_stats *out);
 
 /* Real video encode/decode. The output is the source-canvas-sized frame,
  * with selectable full-frame or historical 4:3 framing. Holds the last decoded frame until due.

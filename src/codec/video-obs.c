@@ -207,6 +207,11 @@ uint64_t retro_video_obs_forced_keyframes(struct retro_video_obs *state)
 	return state && !state->retiring ? codec_worker_forced_keyframes(state->worker) : 0;
 }
 
+bool retro_video_obs_try_stats(struct retro_video_obs *state, struct codec_worker_stats *out)
+{
+	return state && !state->retiring && codec_worker_try_stats(state->worker, out);
+}
+
 bool retro_video_obs_render(struct retro_video_obs *s, gs_texrender_t *input, gs_texrender_t *output, uint32_t width,
 			    uint32_t height, bool encode_frame, int wet, bool alpha)
 {

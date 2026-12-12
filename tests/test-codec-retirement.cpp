@@ -38,6 +38,18 @@ extern "C" uint64_t retro_video_forced_keyframes(const retro_video *)
 {
 	return 0;
 }
+extern "C" uint64_t retro_video_encoded_bytes(const retro_video *)
+{
+	return 0;
+}
+extern "C" uint64_t retro_video_encoded_packets(const retro_video *)
+{
+	return 0;
+}
+extern "C" uint64_t retro_video_encoded_keyframes(const retro_video *)
+{
+	return 0;
+}
 extern "C" void retro_video_destroy(retro_video *v)
 {
 	if (!v)

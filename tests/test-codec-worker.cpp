@@ -32,6 +32,16 @@ int main()
 	    std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     assert(codec_worker_stats(w).forced_keyframes == 1);
+    struct codec_worker_stats measured {};
+    bool sampled = false;
+    for (int i = 0; i < 500 && !sampled; i++) {
+	    sampled = codec_worker_try_stats(w, &measured);
+	    if (!sampled)
+		    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    assert(sampled && measured.encoded_bytes > 0 && measured.encoded_packets > 0 && measured.processing_ns > 0 &&
+	   measured.pending <= 1 && measured.max_pending == 1 && measured.encoded_bitrate > 0 &&
+	   measured.forced_keyframes == 1);
     codec_worker_destroy(w);
     opts.bitrate=0;
     w=codec_worker_create(&opts);assert(w);

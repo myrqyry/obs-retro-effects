@@ -279,3 +279,19 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   procedure-to-confirmed-packet paths passed, including rejection of SVQ1.
 - Linux codec-enabled 34/34, codec-disabled 21/21, formatting/diff clean.
   Cross-platform qualification and general worker telemetry remain open.
+
+## Native worker performance telemetry — 2026-12-12
+
+- E-71 continuation: codec and CPU diffusion workers expose try-lock statistics;
+  the video tick publishes copied snapshots without waiting on worker or caller
+  locks. Procedure callers receive JSON and never access worker pointers.
+- Both workers report counts, pending/running/ready state, cumulative and last
+  processing duration; codec reports actual encoded bytes/packets/keyframes
+  and estimated media bitrate, diffusion reports consumed and stale results.
+- Worker tests initially failed to compile before API implementation; native
+  procedure regression failed before snapshot integration and passed afterward.
+  Linux codec-enabled 34/34, codec-disabled 21/21, Rust diffusion 22/22.
+- Statistics are per-worker and sampled; dropped submissions are not every
+  missed video frame. Bitrate is bytes/packet times configured FPS, not
+  wall-clock throughput. Platform/thread-sanitizer qualification, Soma
+  integration and websocket vendor bridge remain outstanding.

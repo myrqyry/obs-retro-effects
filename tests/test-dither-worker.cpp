@@ -114,6 +114,11 @@ int main()
 	ok &= dither_worker_idle(worker) && output == last_output;
 	ok &= submit(2, 2, 101);
 	ok &= take(101);
+	struct dither_worker_stats stats = {};
+	ok &= dither_worker_try_stats(worker, &stats);
+	ok &= stats.submitted == 8 && stats.completed == 8 && stats.consumed == 7 && stats.stale == 1 &&
+	      stats.dropped >= 3 && stats.errors == 0 && stats.processing_ns > 0 && stats.max_pending == 1 &&
+	      stats.pending == 0;
 	// Teardown must own and join the worker, even with outstanding work.
 	ok &= submit(1, 3, 102);
 	dither_worker_destroy(worker);

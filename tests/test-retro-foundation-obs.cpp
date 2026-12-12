@@ -1078,6 +1078,17 @@ int main(int argc, char **argv)
 			obs_data_release(doc);
 		}
 		forced_ok &= confirmed == 1;
+		auto *performance = telemetry();
+		auto *worker = performance ? obs_data_get_obj(performance, "worker") : nullptr;
+		forced_ok &=
+			worker && !strcmp(obs_data_get_string(worker, "kind"), "codec") &&
+			obs_data_get_int(worker, "submitted") > 0 && obs_data_get_int(worker, "encoded_bytes") > 0 &&
+			obs_data_get_int(worker, "encoded_packets") > 0 &&
+			obs_data_get_double(worker, "encoded_bitrate_bps") > 0 &&
+			obs_data_get_double(worker, "processing_ms") > 0 && obs_data_get_int(worker, "pending") <= 1;
+		obs_data_release(worker);
+		obs_data_release(performance);
+
 		switch_effect(10, [](obs_data_t *settings) { obs_data_set_int(settings, "codec_type", 5); });
 		auto *unsupported = telemetry();
 		forced_ok &= unsupported && !obs_data_get_bool(unsupported, "codec_keyframe_supported") &&
@@ -1086,6 +1097,31 @@ int main(int argc, char **argv)
 		printf("RETRO_AUTOMATION_REAL_KEYFRAME=%d CONFIRMED=%lld\n", int(forced_ok), confirmed);
 		automation_ok &= forced_ok;
 	}
+	switch_effect(5, [](obs_data_t *settings) {
+		obs_data_set_int(settings, "dither_type", 6);
+		obs_data_set_int(settings, "dither_palette", 0);
+	});
+	bool diffusion_stats = false;
+	for (int n = 0; n < 20 && !diffusion_stats; ++n) {
+		settle();
+		render_pixels(input, afterwards);
+		auto *doc = telemetry();
+		auto *worker = doc ? obs_data_get_obj(doc, "worker") : nullptr;
+		diffusion_stats =
+			worker && !strcmp(obs_data_get_string(worker, "kind"), "diffusion") &&
+			obs_data_get_int(worker, "submitted") > 0 && obs_data_get_int(worker, "consumed") > 0 &&
+			obs_data_get_double(worker, "processing_ms") > 0 && obs_data_get_int(worker, "pending") <= 1;
+		obs_data_release(worker);
+		obs_data_release(doc);
+	}
+	switch_effect(5, [](obs_data_t *settings) { obs_data_set_int(settings, "dither_type", 11); });
+	auto *gpu_doc = telemetry();
+	auto *gpu_worker = gpu_doc ? obs_data_get_obj(gpu_doc, "worker") : nullptr;
+	diffusion_stats &= gpu_doc && !gpu_worker;
+	obs_data_release(gpu_worker);
+	obs_data_release(gpu_doc);
+	printf("RETRO_AUTOMATION_DIFFUSION_TELEMETRY=%d\n", int(diffusion_stats));
+	automation_ok &= diffusion_stats;
 	signal_handler_disconnect(signals, "retro_state_changed", on_state, &completed);
 	obs_source_filter_remove(input, automated);
 	obs_source_release(automated);

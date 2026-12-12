@@ -17,7 +17,7 @@ struct codec_worker {
     std::mutex lock;
     std::condition_variable wake;
     std::thread thread;
-    bool stop=false, queued=false, ready=false;
+    bool stop = false, queued = false, ready = false, running = false;
     std::atomic<bool> fault{false}, retiring{false}, finished{false};
     std::atomic<uint64_t> dropped{0}, forced_keyframes{0};
     std::atomic<bool> force_next{false};
@@ -41,7 +41,10 @@ static void run_worker(codec_worker *w)
 		    break;
 	    w->pending.swap(w->active);
 	    w->queued = false;
+	    w->running = true;
 	    guard.unlock();
+	    const auto start = clock::now();
+	    uint64_t bytes = 0, packets = 0, keyframes = 0;
 	    bool attempted = codec || clock::now() >= retry;
 	    bool restarted = false;
 	    int rc = 0;
@@ -51,13 +54,20 @@ static void run_worker(codec_worker *w)
 			    restarted = codec && recovering;
 		    }
 		    uint64_t before = retro_video_forced_keyframes(codec);
+		    const auto before_bytes = retro_video_encoded_bytes(codec);
+		    const auto before_packets = retro_video_encoded_packets(codec);
+		    const auto before_keys = retro_video_encoded_keyframes(codec);
 		    if (codec && w->force_next.exchange(false) && !retro_video_request_keyframe(codec))
 			    w->force_next.store(true);
 		    rc = codec ? retro_video_process(codec, w->active.data(), int(w->row), w->scratch.data(),
 						     int(w->row))
 			       : -1;
-		    if (codec)
+		    if (codec) {
 			    w->forced_keyframes.fetch_add(retro_video_forced_keyframes(codec) - before);
+			    bytes = retro_video_encoded_bytes(codec) - before_bytes;
+			    packets = retro_video_encoded_packets(codec) - before_packets;
+			    keyframes = retro_video_encoded_keyframes(codec) - before_keys;
+		    }
 		    if (rc < 0) {
 			    retro_video_destroy(codec);
 			    codec = nullptr;
@@ -65,7 +75,16 @@ static void run_worker(codec_worker *w)
 			    recovering = true;
 		    }
 	    }
+	    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start).count();
 	    guard.lock();
+	    w->running = false;
+	    if (attempted) {
+		    w->stats.processing_ns += elapsed;
+		    w->stats.last_processing_ns = elapsed;
+		    w->stats.encoded_bytes += bytes;
+		    w->stats.encoded_packets += packets;
+		    w->stats.encoded_keyframes += keyframes;
+	    }
 	    if (w->stop || w->retiring.load())
 		    break;
 	    if (!attempted) {
@@ -173,12 +192,34 @@ bool codec_worker_take(codec_worker *w,uint8_t *pixels)
 	return true;
 }
 bool codec_worker_faulted(codec_worker *w){return !w||w->fault.load();}
+static struct codec_worker_stats snapshot_stats(codec_worker *w)
+{
+	auto s = w->stats;
+	s.dropped = w->dropped.load();
+	s.forced_keyframes = w->forced_keyframes.load();
+	s.pending = w->queued ? 1 : 0;
+	s.running = w->running;
+	s.ready = w->ready;
+	s.encoded_bitrate =
+		s.encoded_packets ? 8.0 * double(s.encoded_bytes) * w->options.fps / double(s.encoded_packets) : 0.0;
+	return s;
+}
+
+bool codec_worker_try_stats(codec_worker *w, struct codec_worker_stats *out)
+{
+	if (!w || !out)
+		return false;
+	std::unique_lock<std::mutex> guard(w->lock, std::try_to_lock);
+	if (!guard.owns_lock())
+		return false;
+	*out = snapshot_stats(w);
+	return true;
+}
+
 struct codec_worker_stats codec_worker_stats(codec_worker *w)
 {
-    if(!w)return {};
-    std::lock_guard<std::mutex> guard(w->lock);
-    auto s = w->stats;
-    s.dropped = w->dropped.load();
-    s.forced_keyframes = w->forced_keyframes.load();
-    return s;
+	if (!w)
+		return {};
+	std::lock_guard<std::mutex> guard(w->lock);
+	return snapshot_stats(w);
 }

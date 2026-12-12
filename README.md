@@ -178,8 +178,32 @@ did not honor the request in qualification; Cinepak and MS Video 1 are
 not qualified, and MJPEG is already intra-only. Unsupported modes reject
 the action.
 
-General worker-performance telemetry and a separate obs-websocket
-vendor bridge are not implemented.
+### Worker performance telemetry
+
+The existing telemetry procedure also returns an optional `worker` object
+when a real codec or CPU diffusion worker is active. It is a cached,
+nonblocking video-tick snapshot (not a synchronous query of the worker).
+
+- Common: `kind`, `sample_frame`, `submitted`, `completed`, `dropped`,
+  `errors`, `pending`, `max_pending`, `running`, `ready`,
+  `processing_ms` (cumulative), and `last_processing_ms`.
+- Codec: `recovered`, `encoded_bytes`, `encoded_packets`,
+  `encoded_keyframes`, `forced_keyframes`, and `encoded_bitrate_bps`.
+  The bitrate is the mean encoded packet size times configured encoder
+  FPS, in bits/s; it is not measured wall-clock throughput or a network rate.
+  Processing time includes encode/decode and backend initialization/recovery.
+- Diffusion: `consumed` counts results accepted for upload and `stale`
+  counts successful results discarded because their dimensions or generation
+  no longer match. Processing time includes palette LUT construction.
+
+Counters describe the current worker lifetime, not the entire OBS session.
+Codec drops include replaced pending inputs and rejected submissions, and
+diffusion drops count rejected busy submissions, not every video frame
+skipped while waiting for a worker. Queue occupancy counts pending inputs,
+excluding the running job and ready output. Contended snapshots may be
+skipped, so check the sample frame and allow for a delayed snapshot around
+reconfiguration. The worker section is omitted when no applicable worker
+has been sampled. A separate obs-websocket vendor bridge is not implemented.
 
 ## Building and testing
 

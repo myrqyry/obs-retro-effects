@@ -3,6 +3,8 @@ extern "C" {
 #include "dither-diffusion.h"
 }
 #include <condition_variable>
+#include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -17,6 +19,8 @@ struct dither_worker {
 	std::condition_variable wake;
 	std::thread thread;
 	State state = State::idle;
+	struct dither_worker_stats stats {};
+	std::atomic<uint64_t> dropped{0};
 	bool stop = false, succeeded = false;
 	int width = 0, height = 0, levels = 1, method = 1;
 	uint64_t generation = 0;
@@ -52,6 +56,7 @@ struct dither_worker {
 				return;
 			state = State::running;
 			lock.unlock();
+			const auto start = std::chrono::steady_clock::now();
 			bool ok;
 			if (palette.count)
 				ok = process_palette();
@@ -65,7 +70,16 @@ struct dither_worker {
 					static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9);
 #endif
 			}
+			const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+						     std::chrono::steady_clock::now() - start)
+						     .count();
 			lock.lock();
+			stats.last_processing_ns = elapsed;
+			stats.processing_ns += elapsed;
+			if (ok)
+				++stats.completed;
+			else
+				++stats.errors;
 			succeeded = ok;
 			state = State::ready;
 		}
@@ -122,8 +136,10 @@ bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, 
 	    (palette && (palette->count < 2 || palette->count > RETRO_PALETTE_MAX_COLORS)))
 		return false;
 	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
-	if (!lock.owns_lock() || worker->state != State::idle)
+	if (!lock.owns_lock() || worker->state != State::idle) {
+		++worker->dropped;
 		return false;
+	}
 	for (int y = 0; y < height; ++y)
 		memcpy(worker->input + (size_t)y * width * 4, pixels + (size_t)y * stride, (size_t)width * 4);
 	worker->width = width;
@@ -134,6 +150,8 @@ bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, 
 	worker->palette = palette ? *palette : retro_palette{};
 	worker->metric = metric;
 	worker->state = State::queued;
+	++worker->stats.submitted;
+	worker->stats.max_pending = 1;
 	lock.unlock();
 	worker->wake.notify_one();
 	return true;
@@ -148,8 +166,28 @@ bool dither_worker_take(dither_worker *worker, uint8_t *pixels, int width, int h
 		return false;
 	const bool ok = worker->succeeded && worker->width == width && worker->height == height &&
 			worker->generation == generation;
-	if (ok)
+	if (ok) {
 		memcpy(pixels, worker->output, (size_t)width * height * 4);
+		++worker->stats.consumed;
+	} else if (worker->succeeded) {
+		++worker->stats.stale;
+	}
 	worker->state = State::idle;
 	return ok;
+}
+
+bool dither_worker_try_stats(dither_worker *worker, struct dither_worker_stats *out)
+{
+	if (!worker || !out)
+		return false;
+	std::unique_lock<std::mutex> lock(worker->mutex, std::try_to_lock);
+	if (!lock.owns_lock())
+		return false;
+	auto snapshot = worker->stats;
+	snapshot.dropped = worker->dropped.load();
+	snapshot.pending = worker->state == State::queued ? 1 : 0;
+	snapshot.running = worker->state == State::running;
+	snapshot.ready = worker->state == State::ready;
+	*out = snapshot;
+	return true;
 }
