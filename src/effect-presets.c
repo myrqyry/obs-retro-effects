@@ -282,6 +282,43 @@ static size_t user_index(obs_data_array_t *entries, const char *name, int effect
 	return SIZE_MAX;
 }
 
+bool retro_preset_apply_named(obs_source_t *source, int effect, const char *name, bool builtin)
+{
+	if (!source || !name || !*name || strlen(name) > 128)
+		return false;
+	obs_data_array_t *entries;
+	if (builtin) {
+		entries = builtin_presets();
+	} else {
+		char *path = obs_module_config_path("presets.json");
+		entries = read_user_library(path);
+		bfree(path);
+	}
+	if (!entries)
+		return false;
+	size_t index = user_index(entries, name, effect);
+	bool ok = false;
+	if (index != SIZE_MAX) {
+		obs_data_t *entry = obs_data_array_item(entries, index);
+		obs_data_t *settings = obs_source_get_settings(source);
+		obs_properties_t *props = NULL;
+		if (obs_data_get_int(settings, "filter_type") == effect)
+			props = obs_source_properties(source);
+		if (props) {
+			obs_property_t *group = obs_properties_get(props, "retro_preset_group");
+			struct preset_context *context =
+				group ? obs_properties_get_param(obs_property_group_content(group)) : NULL;
+			if (context && context->effect == effect && obs_data_get_int(settings, "filter_type") == effect)
+				ok = apply_preset(props, settings, entry, source);
+			obs_properties_destroy(props);
+		}
+		obs_data_release(settings);
+		obs_data_release(entry);
+	}
+	obs_data_array_release(entries);
+	return ok;
+}
+
 static void refresh_user_list(obs_properties_t *props, int effect, obs_data_array_t *entries)
 {
 	obs_property_t *list = obs_properties_get(props, "retro_preset_user");

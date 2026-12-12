@@ -245,3 +245,21 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   named preset procedure, VHS transport, worker timing/bitrate telemetry,
   and websocket/Soma integration are not delivered. No cross-platform
   or thread-sanitizer qualification.
+
+## Native preset and transport procedures — 2026-12-11
+
+- E-71 continuation: retro_apply_preset (exact name, explicit built-in/user
+  selection) reuses the existing property validator and normal OBS update.
+  Serialized control-thread callers only; synchronous bounded file reads;
+  no concurrent effect switch/settings transaction or completion signal.
+- retro_set_vhs_transport queues all six device states using the existing
+  atomic action slot. Updates runtime OSD and counter behavior; telemetry
+  reports effective transport and normal settings updates restore saved
+  values. Does not control upstream media.
+- Native tests failed before implementation and passed afterwards: named
+  user preset on fresh instance, built-in matching/rejection, invalid and
+  wrong-effect transport rejection, changed OSD pixels, all six states,
+  preserved saved settings and normal-update reset. Linux codec-enabled
+  34/34 and codec-disabled 21/21; formatting and diff checks clean.
+- Still open: native real-codec keyframe forcing, worker telemetry,
+  cross-plugin/websocket integration, and lifecycle concurrency qualification.

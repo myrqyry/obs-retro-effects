@@ -755,7 +755,14 @@ int main(int argc, char **argv)
 		return 20;
 	obs_source_filter_add(input, preset_filter);
 	settle();
-	preset_ok &= click_preset("retro_preset_load_user");
+	calldata_t named_call;
+	calldata_init(&named_call);
+	calldata_set_string(&named_call, "name", "Native roundtrip");
+	calldata_set_bool(&named_call, "builtin", false);
+	preset_ok &= proc_handler_call(obs_source_get_proc_handler(preset_filter), "retro_apply_preset", &named_call) &&
+		     calldata_bool(&named_call, "ok");
+	calldata_free(&named_call);
+	settle();
 	preset_ok &= render_pixels(input, after_preset) && after_preset == before_preset;
 	preset_ok &= click_preset("retro_preset_delete_user") && count_library() == 0;
 	unlink(library_file);
@@ -954,6 +961,24 @@ int main(int argc, char **argv)
 			 !obs_data_get_bool(cancelled_doc, "busy") && obs_data_get_int(cancelled_doc, "effect") == 13 &&
 			 completed.load() == 4 && !trigger("glitch_burst", .1);
 	obs_data_release(cancelled_doc);
+	auto apply_named = [&](const char *name, bool builtin) {
+		calldata_t call;
+		calldata_init(&call);
+		calldata_set_string(&call, "name", name);
+		calldata_set_bool(&call, "builtin", builtin);
+		bool ok = proc_handler_call(procedures, "retro_apply_preset", &call) && calldata_bool(&call, "ok");
+		calldata_free(&call);
+		settle();
+		return ok;
+	};
+	bool named_ok = !apply_named("Game Boy DMG", true) && !apply_named("missing", true) &&
+			apply_named("Arcade Scanline Cabinet", true);
+	auto *named_values = obs_source_get_settings(automated);
+	named_ok &= obs_data_get_double(named_values, "scanlines_period") == 4 &&
+		    obs_data_get_double(named_values, "scanlines_intensity") == 65;
+	obs_data_release(named_values);
+	printf("RETRO_AUTOMATION_NAMED_PRESET=%d\n", int(named_ok));
+	automation_ok &= named_ok;
 	// RPZA: hold a similar but changed color with a high inter-frame
 	// threshold, then force the shader to encode a fresh frame.
 	set_video_color(60, 60, 60);
@@ -976,6 +1001,55 @@ int main(int argc, char **argv)
 	keyframe &= render_pixels(input, afterwards) && afterwards != baseline && pixel_is(afterwards, 0x5a5a5a, 16);
 	printf("RETRO_AUTOMATION_RPZA_KEYFRAME=%d\n", int(keyframe));
 	automation_ok &= keyframe;
+	auto transport = [&](int mode) {
+		calldata_t call;
+		calldata_init(&call);
+		calldata_set_int(&call, "transport", mode);
+		bool ok = proc_handler_call(procedures, "retro_set_vhs_transport", &call) && calldata_bool(&call, "ok");
+		calldata_free(&call);
+		return ok;
+	};
+	bool transport_ok = !transport(1);
+	switch_effect(11, [](obs_data_t *settings) {
+		obs_data_set_int(settings, "vhs_osd_mode", 2);
+		obs_data_set_int(settings, "vhs_osd_transport", 0);
+		for (const char *key : {"vhs_wrinkle_occurrence", "vhs_wrinkle_size", "vhs_pop_lines_amount",
+					"vhs_head_switch_primary_thickness", "vhs_head_switch_secondary_thickness",
+					"vhs_jitter_min_size", "vhs_jitter_max_size"})
+			obs_data_set_double(settings, key, 0);
+	});
+	set_video_color(30, 30, 30);
+	settle();
+	transport_ok &= render_pixels(input, baseline) && !transport(-1) && !transport(6) && transport(1);
+	transport_ok &= wait_complete(6);
+	settle();
+	transport_ok &= render_pixels(input, during) && during != baseline;
+	auto *playing = telemetry();
+	transport_ok &= playing && obs_data_get_int(playing, "vhs_transport") == 1;
+	obs_data_release(playing);
+	transport_ok &= transport(0) && wait_complete(7);
+	settle();
+	auto *stopped = telemetry();
+	transport_ok &= stopped && obs_data_get_int(stopped, "vhs_transport") == 0;
+	// All device modes use the same bounded mailbox. Runtime transport
+	// must not silently change the scene's saved transport setting.
+	for (int mode : {2, 3, 4, 5}) {
+		transport_ok &= transport(mode) && wait_complete(mode + 6);
+		auto *state = telemetry();
+		transport_ok &= state && obs_data_get_int(state, "vhs_transport") == mode;
+		obs_data_release(state);
+	}
+	auto *saved_transport = obs_source_get_settings(automated);
+	transport_ok &= obs_data_get_int(saved_transport, "vhs_osd_transport") == 0;
+	obs_source_update(automated, saved_transport);
+	obs_data_release(saved_transport);
+	settle();
+	auto *reset_transport = telemetry();
+	transport_ok &= reset_transport && obs_data_get_int(reset_transport, "vhs_transport") == 0;
+	obs_data_release(reset_transport);
+	obs_data_release(stopped);
+	printf("RETRO_AUTOMATION_VHS_TRANSPORT=%d\n", int(transport_ok));
+	automation_ok &= transport_ok;
 	signal_handler_disconnect(signals, "retro_state_changed", on_state, &completed);
 	obs_source_filter_remove(input, automated);
 	obs_source_release(automated);

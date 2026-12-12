@@ -119,6 +119,8 @@ No new network listener or websocket vendor is registered.
 | --- | --- | --- |
 | `retro_trigger_action` | string `action`, float `duration` in seconds | bool `ok` (accepted, not yet executed) |
 | `retro_get_telemetry` | none | string `json` |
+| `retro_set_vhs_transport` | int `transport` (0–5) | bool `ok` (accepted) |
+| `retro_apply_preset` | string `name`, bool `builtin` | bool `ok` (validated settings submitted) |
 
 Supported actions:
 
@@ -147,9 +149,25 @@ Telemetry version 1 reports `effect`, `busy`, `completed`, `cancelled`,
 and `rejected` action counters since filter creation; it is not codec or
 diffusion performance telemetry.
 
-This is the native action MVP. Named preset application through procedures,
-real FFmpeg keyframe forcing, VHS transport procedures, worker-performance
-telemetry, and a separate obs-websocket vendor bridge are not implemented.
+VHS transport values are 0 Stop, 1 Play, 2 Pause, 3 Rewind, 4 Fast Forward,
+and 5 Record. The procedure queues a transient device-state change and
+refreshes the timed OSD; it does not change playback of upstream media.
+The `vhs_transport` action emits the same start/completion signals as other
+actions. Telemetry includes the effective `vhs_transport` while VHS is
+selected. An ordinary settings update restores the saved transport.
+
+Named preset application selects either the bundled (`builtin=true`) or
+user library (`builtin=false`), by exact name and current effect.
+It validates through the existing property definitions and submits a normal
+OBS settings update; missing names and mismatched effects fail. Unlike
+timed actions, it performs bounded file I/O synchronously and does not emit
+an action completion signal. Call this procedure on a serialized control
+thread (normally the frontend UI thread), not from video/render or signal
+callbacks, and do not overlap it with an effect switch or another controller
+settings edit. The idle check is not a transaction across independent callers.
+
+Real FFmpeg keyframe forcing, worker-performance telemetry, and a separate
+obs-websocket vendor bridge are not implemented.
 
 ## Building and testing
 
