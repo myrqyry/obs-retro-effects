@@ -46,7 +46,7 @@ struct digital_glitch_filter_data {
 	struct vec2 block_interval;
 	struct vec2 rgb_drift_interval;
 
-
+	bool automation_burst;
 	bool loading_effect;
 	bool reload_effect;
 };

@@ -228,3 +228,20 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
   inspection, Windows/macOS qualification or multi-process concurrent
   library editing test. Built-ins are starting points, not complete
   calibrated hardware profiles.
+
+## Native action automation MVP — 2026-12-11
+
+- E-71 partial: source-local retro_trigger_action, retro_get_telemetry,
+  and retro_state_changed. Bounded atomic mailbox, generation-tagged
+  effect identity, video-tick dispatch, invalid/busy rejection and
+  cancellation on effect switch. No direct caller-thread GPU mutations.
+- Native OBS regression failed before implementation, then passed:
+  cathode off/on pixels, VHS OSD flash and restoration, digital glitch
+  burst and restoration, RPZA forced frame replacing retained color,
+  action completion, busy rejection and effect-switch cancellation.
+- Linux codec-enabled 34/34 and codec-disabled 21/21. Formatting and
+  diff checks clean. RPZA completion means armed; cathode runtime state
+  can reset on a normal settings update. FFmpeg keyframe forcing,
+  named preset procedure, VHS transport, worker timing/bitrate telemetry,
+  and websocket/Soma integration are not delivered. No cross-platform
+  or thread-sanitizer qualification.

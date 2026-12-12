@@ -1,0 +1,238 @@
+#include "effect-automation.h"
+#include "obs-retro-effects.h"
+#include "filters/cathode-boot.h"
+#include "filters/digital-glitch.h"
+#include "filters/vhs.h"
+#include "filters/codec.h"
+#include <math.h>
+#include <string.h>
+#include <util/threading.h>
+
+enum action_kind {
+	ACTION_NONE,
+	ACTION_CATHODE_ON,
+	ACTION_CATHODE_OFF,
+	ACTION_GLITCH_BURST,
+	ACTION_VHS_FLASH,
+	ACTION_RPZA_KEYFRAME,
+};
+struct action_spec {
+	const char *name;
+	int effect;
+};
+static const struct action_spec actions[] = {
+	{"", 0},
+	{"cathode_on", RETRO_FILTER_CATHODE_BOOT},
+	{"cathode_off", RETRO_FILTER_CATHODE_BOOT},
+	{"glitch_burst", RETRO_FILTER_DIGITAL_GLITCH},
+	{"vhs_osd_flash", RETRO_FILTER_VHS},
+	{"codec_force_keyframe", RETRO_FILTER_CODEC},
+};
+
+/* Atomic single-slot mailbox. The idle token includes the active effect;
+ * callbacks cannot replace queued/running work or touch effect objects.
+ * The generation in the idle token also rejects a racing call spanning
+ * an effect switch (including switching away and immediately back).
+ * Duration is in milliseconds, up to 30 s. Only video tick owns runtime fields. */
+#define SLOT_SCALE 1000000L
+#define SLOT_BUSY 999999L
+#define ACTION_SCALE 100000L
+#define SLOT_EFFECTS 16L
+#define SLOT_EPOCHS 100L
+
+static int slot_effect(long slot)
+{
+	return (int)(slot / SLOT_SCALE % SLOT_EFFECTS);
+}
+
+static long slot_base(long slot)
+{
+	return slot - slot % SLOT_SCALE;
+}
+struct retro_automation {
+	obs_source_t *source;
+	volatile long slot;
+	volatile long completed, cancelled, rejected;
+	volatile long rpza;
+	enum action_kind running;
+	float elapsed, duration, start;
+};
+
+static void emit_state(struct retro_automation *a, enum action_kind action, const char *state, int effect)
+{
+	calldata_t event;
+	calldata_init(&event);
+	calldata_set_string(&event, "action", actions[action].name);
+	calldata_set_string(&event, "state", state);
+	calldata_set_int(&event, "effect", effect);
+	signal_handler_signal(obs_source_get_signal_handler(a->source), "retro_state_changed", &event);
+	calldata_free(&event);
+}
+
+static void trigger_action(void *data, calldata_t *call)
+{
+	struct retro_automation *a = data;
+	const char *name = NULL;
+	double duration = 0.;
+	enum action_kind action = ACTION_NONE;
+	if (calldata_get_string(call, "action", &name) && name) {
+		for (size_t i = 1; i < sizeof(actions) / sizeof(*actions); ++i)
+			if (!strcmp(name, actions[i].name)) {
+				action = (enum action_kind)i;
+				break;
+			}
+	}
+	bool ok = false;
+	if (action && calldata_get_float(call, "duration", &duration) && isfinite(duration) && duration > 0. &&
+	    duration <= 30. && (action != ACTION_RPZA_KEYFRAME || os_atomic_load_long(&a->rpza))) {
+		long idle = os_atomic_load_long(&a->slot);
+		long ms = (long)fmax(1., round(duration * 1000.));
+		if (slot_effect(idle) == actions[action].effect && idle % SLOT_SCALE == 0)
+			ok = os_atomic_compare_swap_long(&a->slot, idle, idle + action * ACTION_SCALE + ms);
+	}
+	if (!ok)
+		os_atomic_inc_long(&a->rejected);
+	calldata_set_bool(call, "ok", ok);
+}
+
+static void get_telemetry(void *data, calldata_t *call)
+{
+	struct retro_automation *a = data;
+	long slot = os_atomic_load_long(&a->slot);
+	obs_data_t *doc = obs_data_create();
+	obs_data_set_int(doc, "version", 1);
+	obs_data_set_int(doc, "effect", slot_effect(slot));
+	obs_data_set_bool(doc, "busy", slot % SLOT_SCALE != 0);
+	obs_data_set_int(doc, "completed", os_atomic_load_long(&a->completed));
+	obs_data_set_int(doc, "cancelled", os_atomic_load_long(&a->cancelled));
+	obs_data_set_int(doc, "rejected", os_atomic_load_long(&a->rejected));
+	calldata_set_string(call, "json", obs_data_get_json(doc));
+	obs_data_release(doc);
+}
+
+struct retro_automation *retro_automation_create(retro_effects_filter_data_t *filter)
+{
+	struct retro_automation *a = bzalloc(sizeof(*a));
+	a->source = filter->base->context;
+	proc_handler_t *ph = obs_source_get_proc_handler(a->source);
+	signal_handler_t *sh = obs_source_get_signal_handler(a->source);
+	signal_handler_add(sh, "void retro_state_changed(string action, string state, int effect)");
+	proc_handler_add(ph, "void retro_trigger_action(in string action, in float duration, out bool ok)",
+			 trigger_action, a);
+	proc_handler_add(ph, "void retro_get_telemetry(out string json)", get_telemetry, a);
+	return a;
+}
+
+void retro_automation_destroy(struct retro_automation *a)
+{
+	bfree(a);
+}
+
+void retro_automation_effect_changed(retro_effects_filter_data_t *filter)
+{
+	struct retro_automation *a = filter->automation;
+	if (!a)
+		return;
+	int effect = filter->active_filter;
+	if (effect < 1 || effect >= SLOT_EFFECTS)
+		effect = 0;
+	bool rpza = effect == RETRO_FILTER_CODEC && filter->active_filter_data &&
+		    ((codec_filter_data_t *)filter->active_filter_data)->codec_type == CODEC_TYPE_RPZA;
+	os_atomic_store_long(&a->rpza, rpza);
+	long previous = os_atomic_load_long(&a->slot);
+	if (slot_effect(previous) == effect)
+		return;
+	long epoch = (previous / SLOT_SCALE / SLOT_EFFECTS + 1) % SLOT_EPOCHS;
+	previous = os_atomic_exchange_long(&a->slot, (epoch * SLOT_EFFECTS + effect) * SLOT_SCALE);
+	long pending = previous % SLOT_SCALE;
+	if (pending) {
+		enum action_kind cancelled = a->running;
+		if (pending != SLOT_BUSY)
+			cancelled = (enum action_kind)(pending / ACTION_SCALE);
+		a->running = ACTION_NONE;
+		os_atomic_inc_long(&a->cancelled);
+		emit_state(a, cancelled, "cancelled", slot_effect(previous));
+	}
+}
+
+static void finish(struct retro_automation *a, int effect)
+{
+	enum action_kind action = a->running;
+	a->running = ACTION_NONE;
+	os_atomic_inc_long(&a->completed);
+	os_atomic_store_long(&a->slot, slot_base(os_atomic_load_long(&a->slot)));
+	emit_state(a, action, "completed", effect);
+}
+
+void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
+{
+	struct retro_automation *a = filter->automation;
+	if (!a || !filter->active_filter_data || !isfinite(seconds) || seconds < 0.f)
+		return;
+	int effect = filter->active_filter;
+	long slot = os_atomic_load_long(&a->slot);
+	long idle = slot_base(slot);
+	if (slot_effect(slot) != effect || slot == idle)
+		return;
+	if (!a->running) {
+		if (slot % SLOT_SCALE == SLOT_BUSY || !os_atomic_compare_swap_long(&a->slot, slot, idle + SLOT_BUSY))
+			return;
+		a->running = (enum action_kind)((slot % SLOT_SCALE) / ACTION_SCALE);
+		a->duration = (float)(slot % ACTION_SCALE) / 1000.f;
+		a->elapsed = 0.f;
+		switch (a->running) {
+		case ACTION_CATHODE_ON:
+		case ACTION_CATHODE_OFF:
+			a->start = ((cathode_boot_filter_data_t *)filter->active_filter_data)->progress;
+			break;
+		case ACTION_GLITCH_BURST: {
+			digital_glitch_filter_data_t *glitch = filter->active_filter_data;
+			glitch->automation_burst = true;
+			glitch->grid_next_update = 0.f;
+			glitch->rgb_drift_next_update = 0.f;
+			break;
+		}
+		case ACTION_VHS_FLASH: {
+			vhs_filter_data_t *vhs = filter->active_filter_data;
+			vhs->automation_flash = true;
+			vhs->osd_dirty = true;
+			break;
+		}
+		case ACTION_RPZA_KEYFRAME: {
+			codec_filter_data_t *codec = filter->active_filter_data;
+			if (codec->codec_type != CODEC_TYPE_RPZA) {
+				a->running = ACTION_NONE;
+				os_atomic_inc_long(&a->cancelled);
+				os_atomic_store_long(&a->slot, idle);
+				emit_state(a, ACTION_RPZA_KEYFRAME, "cancelled", effect);
+				return;
+			}
+			codec->automation_keyframe = true;
+			emit_state(a, a->running, "started", effect);
+			finish(a, effect);
+			return;
+		}
+		default:
+			break;
+		}
+		emit_state(a, a->running, "started", effect);
+		/* The first frame starts at t=0. */
+		return;
+	}
+	a->elapsed = fminf(a->duration, a->elapsed + seconds);
+	if (a->running == ACTION_CATHODE_ON || a->running == ACTION_CATHODE_OFF) {
+		float target = a->running == ACTION_CATHODE_OFF ? 1.f : 0.f;
+		((cathode_boot_filter_data_t *)filter->active_filter_data)->progress =
+			a->start + (target - a->start) * (a->elapsed / a->duration);
+	}
+	if (a->elapsed >= a->duration) {
+		if (a->running == ACTION_GLITCH_BURST)
+			((digital_glitch_filter_data_t *)filter->active_filter_data)->automation_burst = false;
+		if (a->running == ACTION_VHS_FLASH) {
+			vhs_filter_data_t *vhs = filter->active_filter_data;
+			vhs->automation_flash = false;
+			vhs->osd_dirty = true;
+		}
+		finish(a, effect);
+	}
+}

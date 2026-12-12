@@ -347,7 +347,7 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 	if (filter->param_horizontal_offset) {
 		gs_effect_set_float(filter->param_horizontal_offset, filter->current_jitter);
 	}
-	bool use_osd = filter->osd.mode != VHS_OSD_HIDDEN;
+	bool use_osd = filter->automation_flash || filter->osd.mode != VHS_OSD_HIDDEN;
 	if (use_osd && filter->param_osd_image && filter->param_osd_enabled) {
 		if (!filter->osd_pixels)
 			filter->osd_pixels = bmalloc(VHS_OSD_BYTES);
@@ -358,7 +358,8 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 			blog(LOG_WARNING, "[obs-retro-effects] VHS OSD texture unavailable; skipping OSD");
 			use_osd = false;
 		} else {
-			bool full = vhs_osd_status_visible(filter->osd.mode,
+			bool full = filter->automation_flash ||
+				    vhs_osd_status_visible(filter->osd.mode,
 							   filter->local_time - filter->osd_last_status_change);
 			if (full != filter->osd.full_status)
 				filter->osd_dirty = true;
@@ -368,7 +369,10 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 				filter->osd_dirty = true;
 			filter->osd.seconds = filter->osd_clock;
 			if (filter->osd_dirty) {
-				if (vhs_osd_render(filter->osd_pixels, VHS_OSD_BYTES, &filter->osd)) {
+				struct vhs_osd_state shown = filter->osd;
+				if (filter->automation_flash)
+					shown.mode = VHS_OSD_ALWAYS;
+				if (vhs_osd_render(filter->osd_pixels, VHS_OSD_BYTES, &shown)) {
 					gs_texture_set_image(filter->osd_texture, filter->osd_pixels, VHS_OSD_WIDTH * 4,
 							     false);
 					filter->osd_dirty = false;

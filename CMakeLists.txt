@@ -321,6 +321,8 @@ target_sources(
   PRIVATE
     src/base-filter.h
     src/obs-retro-effects-filter.c
+    src/effect-automation.c
+    src/effect-automation.h
     src/effect-presets.c
     src/effect-presets.h
     src/obs-retro-effects-plugin.c

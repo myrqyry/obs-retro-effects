@@ -109,6 +109,48 @@ switch effect types or serialize internal animation history. JSON documents
 are limited to 64 KiB and the named library to 128 entries. Built-ins remain
 read-only; user saves use OBS's safe JSON file replacement.
 
+## Native action automation (fork)
+
+Native OBS plugins and scripts with libobs procedure-handler access can call
+the procedures on an **individual Retro Effects filter source** (not its parent).
+No new network listener or websocket vendor is registered.
+
+| Procedure | Arguments | Result |
+| --- | --- | --- |
+| `retro_trigger_action` | string `action`, float `duration` in seconds | bool `ok` (accepted, not yet executed) |
+| `retro_get_telemetry` | none | string `json` |
+
+Supported actions:
+
+| Action | Selected effect | Behavior |
+| --- | --- | --- |
+| `cathode_on` | Cathode Boot | Animate runtime progress toward 0% |
+| `cathode_off` | Cathode Boot | Animate runtime progress toward 100% |
+| `glitch_burst` | Digital Glitch | Reroll bands and temporarily use full glitch amount |
+| `vhs_osd_flash` | VHS | Temporarily show full device status, even when OSD is hidden |
+| `codec_force_keyframe` | Codec, RPZA shader mode | Arm a fresh keyframe for the next render |
+
+Durations must be finite and greater than zero, up to 30 seconds. The RPZA
+action validates duration but does not use it as a timer. Each filter accepts
+at most one queued or running action; other calls fail immediately. Actions
+are consumed on the video tick, not on the calling thread. A filter type
+switch cancels pending or running actions. Cathode progress is transient
+runtime state; the next ordinary settings update can restore its saved value.
+Burst and OSD overrides do not rewrite saved scene settings.
+
+Subscribe to the per-source `retro_state_changed` signal for `action`,
+`state` (started, completed, cancelled), and numeric `effect`. Signals
+run on the OBS video/update thread: handlers should remain short and
+marshal UI work to the frontend thread. RPZA completion means the keyframe
+request has been armed, not that output pixels have already been presented.
+Telemetry version 1 reports `effect`, `busy`, `completed`, `cancelled`,
+and `rejected` action counters since filter creation; it is not codec or
+diffusion performance telemetry.
+
+This is the native action MVP. Named preset application through procedures,
+real FFmpeg keyframe forcing, VHS transport procedures, worker-performance
+telemetry, and a separate obs-websocket vendor bridge are not implemented.
+
 ## Building and testing
 
 [Build checks](https://github.com/myrqyry/obs-retro-effects/actions) ·

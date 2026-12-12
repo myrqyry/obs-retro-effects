@@ -202,6 +202,8 @@ void codec_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings
 {
 	codec_filter_data_t *filter = data->active_filter_data;
 	filter->codec_type = (uint32_t)obs_data_get_int(settings, "codec_type");
+	if (filter->codec_type != CODEC_TYPE_RPZA)
+		filter->automation_keyframe = false;
 	filter->px_scale = (float)obs_data_get_double(settings, "codec_px_scale");
 	filter->colors_per_channel = (int)obs_data_get_int(settings, "codec_colors_per_channel");
 	filter->quality = (float)obs_data_get_double(settings, "codec_quality");
@@ -687,7 +689,8 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 	// If none available (due to first frame or resize etc), copy in downscaled frame just so we have something the right size
 	// OUT: filter->texrender_previous_frame
 
-	bool is_keyframe = false;
+	bool is_keyframe = filter->automation_keyframe;
+	filter->automation_keyframe = false;
 	gs_texture_t *prev_frame_tex = gs_texrender_get_texture(filter->texrender_previous_frame);
 	if (!prev_frame_tex) {
 		is_keyframe = true;

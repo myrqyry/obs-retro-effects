@@ -280,7 +280,7 @@ void digital_glitch_filter_video_render(retro_effects_filter_data_t *data)
 	}
 
 	if (filter->param_amount) {
-		gs_effect_set_float(filter->param_amount, filter->amount);
+		gs_effect_set_float(filter->param_amount, filter->automation_burst ? 1.f : filter->amount);
 	}
 
 	set_render_parameters();

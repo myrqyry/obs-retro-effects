@@ -68,6 +68,7 @@ struct codec_filter_data {
 
 	// Internal
 
+	bool automation_keyframe;
 	bool loading_effect;
 	bool reload_effect;
 

@@ -2,6 +2,7 @@
 #include <math.h>
 #include "effect-hotkeys.h"
 #include "effect-presets.h"
+#include "effect-automation.h"
 #include "obs-retro-effects.h"
 #include "filters/analog-glitch.h"
 #include "filters/frame-skip.h"
@@ -59,6 +60,7 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 	filter->frames_skipped = 0;
 	filter->initial_load = true;
 
+	filter->automation = retro_automation_create(filter);
 	load_output_effect(filter);
 	obs_source_update(source, settings);
 	filter->base->effect_hotkeys = effect_hotkeys_register(source);
@@ -90,6 +92,7 @@ static void retro_effects_filter_destroy(void *data)
 	bloom_destroy(filter);
 	blur_destroy(filter);
 
+	retro_automation_destroy(filter->automation);
 	bfree(filter->base);
 	bfree(filter);
 }
@@ -129,6 +132,7 @@ static void retro_effects_filter_update(void *data, obs_data_t *settings)
 	if (filter->filter_update) {
 		filter->filter_update(filter, settings);
 	}
+	retro_automation_effect_changed(filter);
 	filter->initial_load = false;
 }
 
@@ -310,6 +314,7 @@ static void retro_effects_filter_video_tick(void *data, float seconds)
 	filter->base->width = (uint32_t)obs_source_get_base_width(target);
 	filter->base->height = (uint32_t)obs_source_get_base_height(target);
 	filter->base->frame += 1u;
+	retro_automation_tick(filter, seconds);
 	if (filter->filter_video_tick) {
 		filter->filter_video_tick(filter, seconds);
 	}

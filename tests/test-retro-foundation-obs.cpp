@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
+#include <atomic>
 #include <unistd.h>
 #include <string>
 #include <util/bmem.h>
@@ -822,6 +823,164 @@ int main(int argc, char **argv)
 		obs_source_release(effect_source);
 	}
 	passed &= all_presets && builtin_count == 10;
+
+	// Exercise the real source procedure handler, including transient visual
+	// actions, invalid requests, completion notification and JSON telemetry.
+	auto *automation_settings = obs_data_create();
+	obs_data_set_int(automation_settings, "filter_type", 8);
+	obs_data_set_double(automation_settings, "cathode_boot_progress", 0);
+	auto *automated =
+		obs_source_create("obs_retro_effects_filter", "retro-automation", automation_settings, nullptr);
+	obs_data_release(automation_settings);
+	if (!automated)
+		return 21;
+	obs_source_filter_add(input, automated);
+	set_video_color(255, 255, 255);
+	settle();
+	auto *procedures = obs_source_get_proc_handler(automated);
+	auto *signals = obs_source_get_signal_handler(automated);
+	std::atomic<int> completed{0};
+	auto on_state = [](void *data, calldata_t *event) {
+		const char *state = calldata_string(event, "state");
+		if (state && !strcmp(state, "completed"))
+			++*static_cast<std::atomic<int> *>(data);
+	};
+	signal_handler_connect(signals, "retro_state_changed", on_state, &completed);
+	auto trigger = [&](const char *action, double duration) {
+		calldata_t call;
+		calldata_init(&call);
+		calldata_set_string(&call, "action", action);
+		calldata_set_float(&call, "duration", duration);
+		bool ok = proc_handler_call(procedures, "retro_trigger_action", &call) && calldata_bool(&call, "ok");
+		calldata_free(&call);
+		return ok;
+	};
+	auto telemetry = [&]() {
+		calldata_t call;
+		calldata_init(&call);
+		obs_data_t *result = nullptr;
+		if (proc_handler_call(procedures, "retro_get_telemetry", &call)) {
+			const char *json = calldata_string(&call, "json");
+			if (json)
+				result = obs_data_create_from_json(json);
+		}
+		calldata_free(&call);
+		return result;
+	};
+	bool automation_ok = !trigger("unknown", .1) && !trigger("vhs_osd_flash", .1) && !trigger("cathode_off", -1) &&
+			     trigger("cathode_off", .1);
+	for (int n = 0; n < 8 && completed.load() < 1; ++n)
+		settle();
+	std::vector<uint8_t> powered;
+	automation_ok &= completed.load() == 1 && render_pixels(input, powered) && pixel_is(powered, 0x000000);
+	auto *telemetry_doc = telemetry();
+	automation_ok &= telemetry_doc && obs_data_get_int(telemetry_doc, "effect") == 8 &&
+			 obs_data_get_int(telemetry_doc, "completed") >= 1;
+	obs_data_release(telemetry_doc);
+	automation_ok &= trigger("cathode_on", .1);
+	for (int n = 0; n < 8 && completed.load() < 2; ++n)
+		settle();
+	automation_ok &= completed.load() == 2 && render_pixels(input, powered) && pixel_is(powered, 0xffffff);
+	// Use the same live filter instance across effect switches.
+	auto switch_effect = [&](int effect, auto configure) {
+		auto *settings = obs_source_get_settings(automated);
+		obs_data_set_int(settings, "filter_type", effect);
+		configure(settings);
+		obs_source_update(automated, settings);
+		obs_data_release(settings);
+		settle();
+	};
+	auto wait_complete = [&](int count) {
+		for (int n = 0; n < 20 && completed.load() < count; ++n)
+			settle();
+		return completed.load() == count;
+	};
+	switch_effect(11, [](obs_data_t *settings) {
+		obs_data_set_int(settings, "vhs_osd_mode", 0);
+		obs_data_set_int(settings, "vhs_osd_transport", 0);
+		for (const char *key :
+		     {"vhs_wrinkle_occurrence", "vhs_wrinkle_size", "vhs_pop_lines_amount",
+		      "vhs_head_switch_primary_thickness", "vhs_head_switch_primary_offset",
+		      "vhs_head_switch_secondary_thickness", "vhs_head_switch_secondary_horiz_offset",
+		      "vhs_head_switch_secondary_vert_amount", "vhs_jitter_min_size", "vhs_jitter_max_size"})
+			obs_data_set_double(settings, key, 0);
+	});
+	set_video_color(30, 30, 30);
+	settle();
+	std::vector<uint8_t> baseline, during, afterwards;
+	bool vhs_action = render_pixels(input, baseline) && trigger("vhs_osd_flash", .7);
+	vhs_action &= !trigger("vhs_osd_flash", .7);
+	settle();
+	vhs_action &= render_pixels(input, during) && during != baseline;
+	vhs_action &= wait_complete(3);
+	settle();
+	vhs_action &= render_pixels(input, afterwards) && afterwards == baseline;
+	printf("RETRO_AUTOMATION_VHS_FLASH=%d\n", int(vhs_action));
+	automation_ok &= vhs_action;
+	switch_effect(14, [](obs_data_t *settings) {
+		obs_data_set_double(settings, "digital_glitch_amount", 0);
+		obs_data_set_double(settings, "digital_glitch_max_disp", 80);
+		obs_data_set_double(settings, "digital_glitch_max_rgb_drift", 40);
+		obs_data_set_int(settings, "digital_glitch_min_block_width", 8);
+		obs_data_set_int(settings, "digital_glitch_max_block_width", 32);
+	});
+	std::vector<uint8_t> stripes(W * H * 4, 255);
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x) {
+			size_t at = (y * W + x) * 4;
+			stripes[at] = (x / 8 % 2) ? 255 : 0;
+			stripes[at + 1] = 40;
+			stripes[at + 2] = 100;
+		}
+	obs_enter_graphics();
+	gs_texture_set_image(test_video_input->texture, stripes.data(), W * 4, false);
+	obs_leave_graphics();
+	settle();
+	bool burst = render_pixels(input, baseline) && trigger("glitch_burst", .7);
+	settle();
+	burst &= render_pixels(input, during) && during != baseline;
+	burst &= wait_complete(4);
+	settle();
+	burst &= render_pixels(input, afterwards) && afterwards == baseline;
+	printf("RETRO_AUTOMATION_GLITCH_BURST=%d\n", int(burst));
+	automation_ok &= burst;
+	// Switch while an action is active. No stale burst or completion may
+	// leak into the replacement effect.
+	automation_ok &= trigger("glitch_burst", 5);
+	settle();
+	switch_effect(13, [](obs_data_t *settings) { obs_data_set_double(settings, "scanlines_speed", 0); });
+	auto *cancelled_doc = telemetry();
+	automation_ok &= cancelled_doc && obs_data_get_int(cancelled_doc, "cancelled") == 1 &&
+			 !obs_data_get_bool(cancelled_doc, "busy") && obs_data_get_int(cancelled_doc, "effect") == 13 &&
+			 completed.load() == 4 && !trigger("glitch_burst", .1);
+	obs_data_release(cancelled_doc);
+	// RPZA: hold a similar but changed color with a high inter-frame
+	// threshold, then force the shader to encode a fresh frame.
+	set_video_color(60, 60, 60);
+	switch_effect(10, [](obs_data_t *settings) {
+		obs_data_set_int(settings, "codec_type", 1);
+		obs_data_set_int(settings, "codec_colors_per_channel", 32);
+		obs_data_set_double(settings, "codec_px_scale", 2);
+		obs_data_set_double(settings, "codec_keyframe_interval", 0);
+		obs_data_set_bool(settings, "codec_custom_thresholds", true);
+		obs_data_set_double(settings, "codec_rpza_threshold_prev_frame", .9);
+		obs_data_set_double(settings, "codec_rpza_threshold_solid", .2);
+		obs_data_set_double(settings, "codec_rpza_threshold_gradient", .2);
+	});
+	bool keyframe = render_pixels(input, baseline);
+	set_video_color(90, 90, 90);
+	settle();
+	keyframe &= render_pixels(input, during) && during == baseline;
+	keyframe &= trigger("codec_force_keyframe", .1) && wait_complete(5);
+	settle();
+	keyframe &= render_pixels(input, afterwards) && afterwards != baseline && pixel_is(afterwards, 0x5a5a5a, 16);
+	printf("RETRO_AUTOMATION_RPZA_KEYFRAME=%d\n", int(keyframe));
+	automation_ok &= keyframe;
+	signal_handler_disconnect(signals, "retro_state_changed", on_state, &completed);
+	obs_source_filter_remove(input, automated);
+	obs_source_release(automated);
+	printf("RETRO_AUTOMATION_ACTIONS=%d\n", int(automation_ok));
+	passed &= automation_ok;
 
 	// NTSC must decode its encoded signal rather than treating RGB as YIQ.
 	auto *ntsc_settings = obs_data_create();
