@@ -398,7 +398,7 @@ This filter provides 24 different phosphor mask layouts, and the ability to chan
 ## NTSC
 NTSC is a video broadcast standard used in North America and parts of South America and Asia, defining how color and monochrome video signals are transmitted and displayed on analog televisions. NTSC comes with its fair share of issues, leading to some calling it "Never The Same Color."
 
-The NTSC filter simulates encoding and decoding a source introducing adjustable artifacts commonly experienced on older analog TVs.  User adjustable parameters include:
+The NTSC filter simulates encoding and decoding a source introducing adjustable artifacts commonly experienced on older analog TVs. The signal intermediate stores signed Cartesian YIQ in RGBA16F, avoiding false hue fringes from interpolating wrapped phase angles and repeated trigonometric chroma decoding. If the float target cannot be created, a biased RGBA8 Cartesian representation is used instead (lower precision and clipped luma headroom). Tuning attenuates chroma without rotating its hue. User adjustable parameters include:
 
 - Tuning Offset: simulates errors in tuning in an NTSC signal; vertical roll and recovery are consistent across canvas frame rates (60 FPS reference).
 - Luma noise: adds static noise to the NTSC luma signal

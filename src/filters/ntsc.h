@@ -11,6 +11,9 @@ struct ntsc_filter_data {
 	gs_effect_t *effect_ntsc_decode;
 
 	gs_texrender_t *encode_texrender;
+	bool packed_signal;
+	gs_eparam_t *param_encode_packed_signal;
+	gs_eparam_t *param_decode_packed_signal;
 
 	gs_eparam_t *param_encode_image;
 	gs_eparam_t *param_encode_uv_size;

@@ -242,12 +242,18 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	gs_effect_t *effect_encode = filter->effect_ntsc_encode;
 	gs_effect_t *effect_decode = filter->effect_ntsc_decode;
 
-	if (!effect_decode || !effect_encode || !image) {
+	if (!effect_decode || !effect_encode || !image || !filter->param_encode_packed_signal ||
+	    !filter->param_decode_packed_signal || !base->width || !base->height) {
+		skip_filter_frame(base);
 		return;
 	}
 
 	// Pass 1- Encode NTSC Signal from RGB
-	filter->encode_texrender = create_or_reset_texrender(filter->encode_texrender);
+	if (filter->encode_texrender)
+		gs_texrender_reset(filter->encode_texrender);
+	else
+		filter->encode_texrender =
+			gs_texrender_create(filter->packed_signal ? GS_RGBA : GS_RGBA16F, GS_ZS_NONE);
 
 	if (filter->param_encode_uv_size) {
 		struct vec2 uv_size;
@@ -276,21 +282,39 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	set_render_parameters();
 	set_blending_parameters();
 
-	struct dstr technique;
-	dstr_init_copy(&technique, "Draw");
-
-	if (gs_texrender_begin(filter->encode_texrender, base->width, base->height)) {
-		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect_encode, technique.array))
+	bool encoded = filter->encode_texrender &&
+		       gs_texrender_begin(filter->encode_texrender, base->width, base->height);
+	if (!encoded && !filter->packed_signal) {
+		if (filter->encode_texrender)
+			gs_texrender_destroy(filter->encode_texrender);
+		filter->packed_signal = true;
+		filter->encode_texrender = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		encoded = filter->encode_texrender &&
+			  gs_texrender_begin(filter->encode_texrender, base->width, base->height);
+		blog(LOG_WARNING, "[obs-retro-effects] NTSC float target unavailable; using packed RGBA8 signal");
+	}
+	if (encoded) {
+		gs_effect_set_float(filter->param_encode_packed_signal, filter->packed_signal ? 1.f : 0.f);
+		gs_ortho(0.f, (float)base->width, 0.f, (float)base->height, -100.f, 100.f);
+		while (gs_effect_loop(effect_encode, "Draw"))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(filter->encode_texrender);
 	}
 	gs_blend_state_pop();
+	if (!encoded) {
+		skip_filter_frame(base);
+		return;
+	}
 
 	// Pass 2- Decode NTSC Signal to RGB
 	base->output_texrender = create_or_reset_texrender(base->output_texrender);
 
 	gs_texture_t *image_encoded = gs_texrender_get_texture(filter->encode_texrender);
+	if (!image_encoded || !base->output_texrender) {
+		skip_filter_frame(base);
+		return;
+	}
+	gs_effect_set_float(filter->param_decode_packed_signal, filter->packed_signal ? 1.f : 0.f);
 
 	if (filter->param_decode_uv_size) {
 		struct vec2 uv_size;
@@ -356,16 +380,16 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	set_render_parameters();
 	set_blending_parameters();
 
-	dstr_copy(&technique, "Draw");
-
-	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
+	bool decoded = gs_texrender_begin(base->output_texrender, base->width, base->height);
+	if (decoded) {
 		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect_decode, technique.array))
+		while (gs_effect_loop(effect_decode, "Draw"))
 			gs_draw_sprite(image_encoded, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
 	}
-	dstr_free(&technique);
 	gs_blend_state_pop();
+	if (!decoded)
+		skip_filter_frame(base);
 }
 
 static void ntsc_set_functions(retro_effects_filter_data_t *filter)
@@ -431,6 +455,8 @@ static void ntsc_load_effect_encode(ntsc_filter_data_t *filter)
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {
 				filter->param_encode_image = param;
+			} else if (strcmp(info.name, "packed_signal") == 0) {
+				filter->param_encode_packed_signal = param;
 			} else if (strcmp(info.name, "uv_size") == 0) {
 				filter->param_encode_uv_size = param;
 			} else if (strcmp(info.name, "tuning_offset") == 0) {
@@ -490,6 +516,8 @@ static void ntsc_load_effect_decode(ntsc_filter_data_t *filter)
 			gs_effect_get_param_info(param, &info);
 			if (strcmp(info.name, "image") == 0) {
 				filter->param_decode_image = param;
+			} else if (strcmp(info.name, "packed_signal") == 0) {
+				filter->param_decode_packed_signal = param;
 			} else if (strcmp(info.name, "uv_size") == 0) {
 				filter->param_decode_uv_size = param;
 			} else if (strcmp(info.name, "luma_band_size") == 0) {

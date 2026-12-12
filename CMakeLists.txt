@@ -139,6 +139,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       zero
       wrap
       ntsc_timing
+      ntsc_packed
       graphics
       shader
     )

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <algorithm>
 
 static constexpr int W = 160, H = 120;
 struct TestInput {
@@ -567,6 +568,40 @@ int main(int argc, char **argv)
 	ntsc_ok &= render_pixels(input, ntsc_frame) && pixel_is(ntsc_frame, 0x5d5d5d);
 	printf("NTSC_SIGNAL_ROUNDTRIP=%d\n", int(ntsc_ok));
 	passed &= ntsc_ok;
+	// Fractional sampling across the old +/-pi hue seam must not produce
+	// a false red fringe between two similar blue/cyan colors.
+	std::vector<uint8_t> seam(W * H * 4, 255);
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x) {
+			size_t i = (y * W + x) * 4;
+			seam[i] = 0;
+			seam[i + 1] = x < W / 2 ? 160 : 140;
+		}
+	obs_enter_graphics();
+	gs_texture_set_image(test_video_input->texture, seam.data(), W * 4, false);
+	obs_leave_graphics();
+	ntsc_settings = obs_source_get_settings(ntsc);
+	obs_data_set_double(ntsc_settings, "ntsc_saturation", 100);
+	obs_data_set_double(ntsc_settings, "ntsc_chroma_bleed_strength", 100);
+	obs_data_set_double(ntsc_settings, "ntsc_chroma_bleed_directionality", 0);
+	obs_data_set_double(ntsc_settings, "ntsc_chroma_bleed_size", 1.5);
+	obs_data_set_int(ntsc_settings, "ntsc_chroma_bleed_steps", 2);
+	obs_source_update(ntsc, ntsc_settings);
+	obs_data_release(ntsc_settings);
+	settle();
+	bool seam_ok = render_pixels(input, ntsc_frame);
+	int max_red = 0, min_blue = 255;
+	if (seam_ok)
+		for (int y = 20; y < H - 20; ++y)
+			for (int x = W / 2 - 2; x <= W / 2 + 1; ++x) {
+				size_t i = (y * W + x) * 4;
+				max_red = std::max(max_red, int(ntsc_frame[i]));
+				min_blue = std::min(min_blue, int(ntsc_frame[i + 2]));
+			}
+	seam_ok &= max_red <= 8 && min_blue >= 245;
+	printf("NTSC_CARTESIAN_SEAM=%d MAX_RED=%d MIN_BLUE=%d\n", int(seam_ok), max_red, min_blue);
+	passed &= seam_ok;
+
 	obs_source_filter_remove(input, ntsc);
 	obs_source_release(ntsc);
 

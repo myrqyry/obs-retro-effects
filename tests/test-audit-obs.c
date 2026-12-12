@@ -247,6 +247,104 @@ static void shader_test(void)
 	CHECK(chdir(cwd) == 0);
 	rmdir(tmp);
 }
+/* Exercise the same shipped shaders with explicitly selected packed storage.
+ * This qualifies the fallback math without requiring unsupported float hardware. */
+static bool signal_draw(gs_effect_t *effect, gs_texture_t *source, gs_texrender_t *target)
+{
+	gs_effect_set_texture(gs_effect_get_param_by_name(effect, "image"), source);
+	set_render_parameters();
+	set_blending_parameters();
+	bool ok = gs_texrender_begin(target, 64, 64);
+	if (ok) {
+		gs_ortho(0.f, 64.f, 0.f, 64.f, -100.f, 100.f);
+		while (gs_effect_loop(effect, "Draw"))
+			gs_draw_sprite(source, 0, 64, 64);
+		gs_texrender_end(target);
+	}
+	gs_blend_state_pop();
+	return ok;
+}
+
+static void ntsc_packed_test(void)
+{
+	obs_enter_graphics();
+	gs_effect_t *encode = load_shader_effect(NULL, "/shaders/ntsc-encode.effect");
+	gs_effect_t *decode = load_shader_effect(NULL, "/shaders/ntsc-decode.effect");
+	CHECK(encode && decode);
+	if (!encode || !decode)
+		goto done;
+	uint8_t pixels[64 * 64 * 4];
+	for (int y = 0; y < 64; ++y)
+		for (int x = 0; x < 64; ++x) {
+			size_t i = (y * 64 + x) * 4;
+			pixels[i] = 0;
+			pixels[i + 1] = x < 32 ? 160 : 140;
+			pixels[i + 2] = pixels[i + 3] = 255;
+		}
+	const uint8_t *bytes = pixels;
+	gs_texture_t *input = gs_texture_create(64, 64, GS_RGBA, 1, &bytes, 0);
+	gs_texrender_t *signal = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	gs_texrender_t *output = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	gs_stagesurf_t *stage = gs_stagesurface_create(64, 64, GS_RGBA);
+	CHECK(input && signal && output && stage);
+	if (input && signal && output && stage) {
+		struct vec2 uv;
+		vec2_set(&uv, 64.f, 64.f);
+		gs_effect_set_vec2(gs_effect_get_param_by_name(encode, "uv_size"), &uv);
+		gs_effect_set_vec2(gs_effect_get_param_by_name(decode, "uv_size"), &uv);
+		const char *zero_encode[] = {"frame", "y_offset", "tuning_offset", "luma_noise"};
+		for (size_t i = 0; i < sizeof(zero_encode) / sizeof(*zero_encode); ++i)
+			gs_effect_set_float(gs_effect_get_param_by_name(encode, zero_encode[i]), 0.f);
+		const char *zero_decode[] = {"luma_band_size",         "luma_band_strength",
+					     "luma_band_asymmetry",    "chroma_bleed_directionality",
+					     "chroma_bleed_hue_shift", "dot_crawl_speed",
+					     "dot_crawl_amount",       "elapsed_time"};
+		for (size_t i = 0; i < sizeof(zero_decode) / sizeof(*zero_decode); ++i)
+			gs_effect_set_float(gs_effect_get_param_by_name(decode, zero_decode[i]), 0.f);
+		const char *ones[] = {
+			"packed_signal",           "saturation",          "brightness", "chroma_bleed_strength",
+			"chroma_bleed_saturation", "comb_filter_strength"};
+		for (size_t i = 0; i < sizeof(ones) / sizeof(*ones); ++i)
+			gs_effect_set_float(gs_effect_get_param_by_name(decode, ones[i]), 1.f);
+		gs_effect_set_float(gs_effect_get_param_by_name(encode, "packed_signal"), 1.f);
+		gs_effect_set_float(gs_effect_get_param_by_name(decode, "chroma_bleed_size"), 1.5f);
+		gs_effect_set_int(gs_effect_get_param_by_name(decode, "chroma_bleed_steps"), 2);
+		gs_effect_set_int(gs_effect_get_param_by_name(decode, "luma_band_count"), 1);
+		bool drawn = signal_draw(encode, input, signal) &&
+			     signal_draw(decode, gs_texrender_get_texture(signal), output);
+		CHECK(drawn);
+		if (drawn) {
+			gs_stage_texture(stage, gs_texrender_get_texture(output));
+			uint8_t *map = NULL;
+			uint32_t pitch = 0;
+			CHECK(gs_stagesurface_map(stage, &map, &pitch));
+			if (map) {
+				int red = 0, blue = 255;
+				for (int y = 10; y < 54; ++y)
+					for (int x = 30; x <= 33; ++x) {
+						uint8_t *p = map + y * pitch + x * 4;
+						red = p[0] > red ? p[0] : red;
+						blue = p[2] < blue ? p[2] : blue;
+						CHECK(p[3] == 255);
+					}
+				printf("NTSC_PACKED_MAX_RED=%d MIN_BLUE=%d\n", red, blue);
+				CHECK(red <= 8 && blue >= 245);
+				gs_stagesurface_unmap(stage);
+			}
+		}
+	}
+	gs_stagesurface_destroy(stage);
+	gs_texrender_destroy(output);
+	gs_texrender_destroy(signal);
+	gs_texture_destroy(input);
+done:
+	if (encode)
+		gs_effect_destroy(encode);
+	if (decode)
+		gs_effect_destroy(decode);
+	obs_leave_graphics();
+}
+
 static void ntsc_timing_test(void)
 {
 	base_filter_data_t base = {.width = 1920, .height = 1080};
@@ -300,6 +398,8 @@ int main(int argc, char **argv)
 		glitch_test(true, false);
 	if (!strcmp(argv[3], "wrap"))
 		glitch_test(false, true);
+	if (!strcmp(argv[3], "ntsc_packed"))
+		ntsc_packed_test();
 	if (!strcmp(argv[3], "ntsc_timing"))
 		ntsc_timing_test();
 	if (!strcmp(argv[3], "graphics"))

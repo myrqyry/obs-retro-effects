@@ -1,6 +1,7 @@
 uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float2 uv_size;
+uniform float packed_signal;
 
 uniform float luma_band_size;
 uniform float luma_band_strength;
@@ -24,8 +25,6 @@ uniform float saturation;
 uniform float brightness;
 
 #define PI  3.1415926535
-#define TAU 6.2831853071
-#define EPS 1.e-8
 
 float3 yiq2rgb(float3 c) {
 	return float3(
@@ -43,8 +42,7 @@ float decay_wave(float x, float cycles)
 
 float2 chroma_iq(float2 yz)
 {
-	float ph = yz.y * TAU - PI;
-	return yz.x * float2(cos(ph), sin(ph));
+	return packed_signal > 0.5 ? (yz - 0.5) * 2.0 : yz;
 }
 
 sampler_state textureSampler{
@@ -71,9 +69,6 @@ float4 mainImage(VertData v_in) : TARGET
 {
 	float2 coord = v_in.uv * uv_size;
 	float4 ntsc = image.Sample(textureSampler, v_in.uv);
-
-	// Denormalize the current point's phase angle
-	ntsc.z = ntsc.z * TAU - PI;
 
 	// *** Luminance Banding ***
 	// Simulates luminance banding with adjustable number of bands.
@@ -107,22 +102,18 @@ float4 mainImage(VertData v_in) : TARGET
 	ntsc.x = (1.0 - luma_band_strength) * ntsc.x + luma_band_strength * luma_band;
 
 	// *** Chroma Bleed *** (averaged in I/Q vector space, wrap-safe)
-	// Switched to I/Q space to avoid phase wrap issues when sampling neighboring pixels
+	// Cartesian I/Q is interpolated directly, avoiding phase-wrap seams
 	// Use a smoothstep convolution to sample surrounding pixels.
-	float2 iq_center = ntsc.y * float2(cos(ntsc.z), sin(ntsc.z));
+	float2 iq_center = chroma_iq(ntsc.yz);
 
 	float chroma_coef_sum = 1.0; // center anchored at weight 1.0
 	float2 chroma_bleed = iq_center;
-	float step_size = chroma_bleed_size / float(chroma_bleed_steps);
+	float step_size = chroma_bleed_size / float(max(chroma_bleed_steps, 1));
 	for (int i = 1; i <= chroma_bleed_steps; i++)
 	{
 		float2 step = float2(float(i) * step_size, 0.0);
-		float2 c1 = image.Sample(textureSampler, (coord + step) / uv_size).yz;
-		float2 c2 = image.Sample(textureSampler, (coord - step) / uv_size).yz;
-		c1.y = c1.y * TAU - PI;
-		c2.y = c2.y * TAU - PI;
-		float2 v1 = c1.x * float2(cos(c1.y), sin(c1.y));
-		float2 v2 = c2.x * float2(cos(c2.y), sin(c2.y));
+		float2 v1 = chroma_iq(image.Sample(textureSampler, (coord + step) / uv_size).yz);
+		float2 v2 = chroma_iq(image.Sample(textureSampler, (coord - step) / uv_size).yz);
 
 		float coef = smoothstep(0.0, 1.0, 1.0 - float(i) / float(chroma_bleed_steps));
 
@@ -130,8 +121,8 @@ float4 mainImage(VertData v_in) : TARGET
 	// center. Neutral neighbors get ~0 weight (can't desaturate us); saturated
 	// neighbors get full weight (bleed into us). No center_mag reference ->
 	// no iso-saturation contours -> no banding.
-		float w1 = coef * pow(max(c1.x, 1e-5), chroma_bleed_directionality);
-		float w2 = coef * pow(max(c2.x, 1e-5), chroma_bleed_directionality);
+		float w1 = coef * pow(max(length(v1), 1e-5), chroma_bleed_directionality);
+		float w2 = coef * pow(max(length(v2), 1e-5), chroma_bleed_directionality);
 
 		chroma_coef_sum += w1 + w2;
 		chroma_bleed += v1 * w1 + v2 * w2;
@@ -176,10 +167,7 @@ float4 mainImage(VertData v_in) : TARGET
 	ntsc.x *= brightness;
 	iq *= saturation;
 	
-	// Reconstruct yiq values from ntsc luminance (.x), iq length (.y), and phase angle (.z).
-	// Luminance passes through as Y
-	// I = cos(phase)*iq_length
-	// Q = sin(phase)*iq_length
+	// Reconstruct RGB from luminance and the processed Cartesian chroma.
 	float3 yiq = float3(ntsc.x, iq.x, iq.y);
 
 	// Convert YIQ to RGB and return.  Alpha is passed through from original source.

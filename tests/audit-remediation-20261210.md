@@ -165,3 +165,17 @@ changed. No hook bypass. This test does not qualify HDR or other backends.
 - Linux OpenGL/Xvfb: codec-enabled 33/33, codec-disabled 20/20. No
   hardware GPU benchmark or Windows/macOS qualification. The radius is
   approximate and Gaussian/Kawase output is not pixel-equivalent.
+
+## Cartesian YIQ NTSC — 2026-12-11
+
+- E-25: signed RGBA16F YIQ signal, affine RGBA8 fallback, direct
+  Cartesian interpolation and chroma attenuation without phase rotation.
+  Removed polar encode and per-tap trigonometric reconstruction. Failed
+  encode/decode target creation now bypasses instead of using stale output.
+- Native hue-seam regression: before max red 51 / min blue 165;
+  after max red 2 / min blue 253. Explicit packed shader test gave
+  max red 3 / min blue 253. Existing roundtrip and saturation tests passed.
+- Linux OpenGL/Xvfb: codec-enabled 34/34, codec-disabled 21/21.
+  Packed shader math exercised directly; actual float allocation failure
+  was not injected. Hardware timing, full artifact appearance equivalence,
+  and Windows/macOS remain unqualified.
