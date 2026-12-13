@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Actual FFmpeg encoder -> decoder for early 3GP video payloads.
- * Both use YUV420P, no B frames; no muxing, fake artifacts or packet loss.
+ * Both use YUV420P without B frames or container muxing; artifacts come from the codec itself, without simulated packet loss.
  */
 enum retro_video_codec {
 	RETRO_VIDEO_H263 = 1,        /* ITU-T H.263 baseline */
