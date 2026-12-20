@@ -154,8 +154,6 @@ bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, 
 	worker->metric = metric;
 	worker->serpentine = serpentine;
 	worker->diffusion_strength = diffusion_strength;
-	worker->serpentine = serpentine;
-	worker->diffusion_strength = diffusion_strength;
 	worker->state = State::queued;
 	++worker->stats.submitted;
 	worker->stats.max_pending = 1;
