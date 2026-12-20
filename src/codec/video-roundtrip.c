@@ -10,6 +10,8 @@
 #include <string.h>
 
 struct retro_video {
+	struct retro_video_options opts;
+	uint32_t mosh_rng;
 	AVCodecContext *encoder;
 	AVCodecContext *decoder;
 	AVFrame *input;
@@ -128,6 +130,8 @@ struct retro_video *retro_video_create(const struct retro_video_options *options
 		return NULL;
 
 	ctx->forced_pts = AV_NOPTS_VALUE;
+	ctx->opts = *options;
+	ctx->mosh_rng = 0x9e3779b9u;
 	ctx->kind = options->codec;
 	ctx->encoder = avcodec_alloc_context3(encoder);
 	ctx->decoder = avcodec_alloc_context3(decoder);
@@ -287,9 +291,27 @@ int retro_video_process(struct retro_video *ctx, const uint8_t *rgba, int input_
 			ctx->forced_pts = AV_NOPTS_VALUE;
 		}
 
-		if (avcodec_send_packet(ctx->decoder, ctx->packet) < 0) {
-			av_packet_unref(ctx->packet);
-			return -1;
+		bool is_key = (ctx->packet->flags & AV_PKT_FLAG_KEY) != 0;
+		bool drop_key = ctx->opts.drop_keyframes && is_key && ctx->keyframes > 1;
+		if (!drop_key) {
+			if (!is_key && ctx->opts.packet_corrupt_rate > 0.0f && ctx->packet->size > 16) {
+				ctx->mosh_rng = ctx->mosh_rng * 1664525u + 1013904223u;
+				float r = (float)(ctx->mosh_rng & 0xffffu) / 65535.0f;
+				if (r < ctx->opts.packet_corrupt_rate) {
+					int off = ctx->packet->size / 2 +
+						  (int)(ctx->mosh_rng % (uint32_t)(ctx->packet->size / 2));
+					ctx->packet->data[off] ^= (uint8_t)(1u << (ctx->mosh_rng & 7u));
+				}
+			}
+			if (avcodec_send_packet(ctx->decoder, ctx->packet) < 0) {
+				av_packet_unref(ctx->packet);
+				return -1;
+			}
+			int reps = ctx->opts.pframe_repeat;
+			if (reps > 8)
+				reps = 8;
+			for (int rep = 0; !is_key && rep < reps; ++rep)
+				(void)avcodec_send_packet(ctx->decoder, ctx->packet);
 		}
 		av_packet_unref(ctx->packet);
 

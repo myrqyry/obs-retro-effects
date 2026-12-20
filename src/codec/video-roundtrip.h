@@ -34,6 +34,9 @@ struct retro_video_options {
 	int cinepak_codebook_passes; /* 0..5, encoder codebook iterations */
 	int svq1_motion_estimation;  /* 0..2, zero/EPZS/X1 */
 	int mjpeg_quantizer;         /* 2..31, lower is higher quality, 0=default */
+	bool drop_keyframes;
+	int pframe_repeat;
+	float packet_corrupt_rate;
 };
 
 /* Distinct, illustrative starting profiles. Codec-specific historical defaults

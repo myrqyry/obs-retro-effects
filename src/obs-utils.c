@@ -1,4 +1,5 @@
 #include "obs-utils.h"
+#include <util/threading.h>
 
 gs_texrender_t *create_or_reset_texrender(gs_texrender_t *render)
 {
@@ -32,6 +33,82 @@ gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render,
 	if (current_format)
 		*current_format = render ? desired_format : GS_UNKNOWN;
 	return render;
+}
+
+
+#define RETRO_SHADER_CACHE_MAX 32
+struct retro_shader_cache_entry {
+	char path[260];
+	gs_effect_t *effect;
+	int refcount;
+};
+static pthread_mutex_t g_shader_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+static struct retro_shader_cache_entry g_shader_cache[RETRO_SHADER_CACHE_MAX];
+
+gs_effect_t *retro_effect_cache_acquire(const char *effect_file_path)
+{
+	if (!effect_file_path || !*effect_file_path)
+		return NULL;
+	pthread_mutex_lock(&g_shader_cache_mutex);
+	int free_slot = -1;
+	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
+		if (g_shader_cache[i].effect && strcmp(g_shader_cache[i].path, effect_file_path) == 0) {
+			g_shader_cache[i].refcount++;
+			gs_effect_t *eff = g_shader_cache[i].effect;
+			pthread_mutex_unlock(&g_shader_cache_mutex);
+			return eff;
+		}
+		if (!g_shader_cache[i].effect && free_slot < 0)
+			free_slot = i;
+	}
+	pthread_mutex_unlock(&g_shader_cache_mutex);
+
+	gs_effect_t *eff = load_shader_effect(NULL, effect_file_path);
+	if (!eff)
+		return NULL;
+
+	pthread_mutex_lock(&g_shader_cache_mutex);
+	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
+		if (g_shader_cache[i].effect && strcmp(g_shader_cache[i].path, effect_file_path) == 0) {
+			g_shader_cache[i].refcount++;
+			pthread_mutex_unlock(&g_shader_cache_mutex);
+			obs_enter_graphics();
+			gs_effect_destroy(eff);
+			obs_leave_graphics();
+			return g_shader_cache[i].effect;
+		}
+	}
+	if (free_slot >= 0) {
+		snprintf(g_shader_cache[free_slot].path, sizeof(g_shader_cache[free_slot].path), "%s", effect_file_path);
+		g_shader_cache[free_slot].effect = eff;
+		g_shader_cache[free_slot].refcount = 1;
+	}
+	pthread_mutex_unlock(&g_shader_cache_mutex);
+	return eff;
+}
+
+void retro_effect_cache_release(gs_effect_t *effect)
+{
+	if (!effect)
+		return;
+	pthread_mutex_lock(&g_shader_cache_mutex);
+	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
+		if (g_shader_cache[i].effect == effect) {
+			if (g_shader_cache[i].refcount > 1) {
+				g_shader_cache[i].refcount--;
+				pthread_mutex_unlock(&g_shader_cache_mutex);
+				return;
+			}
+			g_shader_cache[i].refcount = 0;
+			g_shader_cache[i].effect = NULL;
+			g_shader_cache[i].path[0] = 0;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_shader_cache_mutex);
+	obs_enter_graphics();
+	gs_effect_destroy(effect);
+	obs_leave_graphics();
 }
 
 void set_blending_parameters()
