@@ -25,6 +25,13 @@ struct digital_glitch_filter_data {
 	gs_texture_t *vert_grid_texture;
 	gs_texture_t *horiz_grid_texture;
 	gs_texture_t *rgb_drift_texture;
+	uint32_t horiz_tex_width;
+	uint32_t vert_tex_height;
+	uint32_t rgb_drift_tex_height;
+	bool horiz_dirty;
+	bool vert_dirty;
+	bool rgb_drift_dirty;
+	uint64_t rng_state;
 
 	fdDarray vert_grid;
 	fdDarray horiz_grid;

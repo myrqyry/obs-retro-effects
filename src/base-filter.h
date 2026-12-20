@@ -12,11 +12,14 @@ typedef struct base_filter_data base_filter_data_t;
 struct base_filter_data {
 	obs_source_t *context;
 	obs_hotkey_pair_id effect_hotkeys;
+	struct effect_hotkey_ctx *action_hotkeys;
 
 	bool input_texture_generated;
 	gs_texrender_t *input_texrender;
+	enum gs_color_format input_texrender_format;
 	bool output_rendered;
 	gs_texrender_t *output_texrender;
+	enum gs_color_format output_texrender_format;
 
 	gs_effect_t *output_effect;
 	gs_eparam_t *param_output_image;

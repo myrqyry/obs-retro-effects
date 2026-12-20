@@ -91,13 +91,10 @@ static void emit_state(struct retro_automation *a, enum action_kind action, cons
 	calldata_free(&event);
 }
 
-static void trigger_action(void *data, calldata_t *call)
+static bool enqueue_action(struct retro_automation *a, const char *name, double duration)
 {
-	struct retro_automation *a = data;
-	const char *name = NULL;
-	double duration = 0.;
 	enum action_kind action = ACTION_NONE;
-	if (calldata_get_string(call, "action", &name) && name) {
+	if (name) {
 		for (size_t i = 1; i < sizeof(actions) / sizeof(*actions); ++i)
 			if (!strcmp(name, actions[i].name)) {
 				action = (enum action_kind)i;
@@ -105,8 +102,7 @@ static void trigger_action(void *data, calldata_t *call)
 			}
 	}
 	bool ok = false;
-	if (action && action != ACTION_VHS_TRANSPORT && calldata_get_float(call, "duration", &duration) &&
-	    isfinite(duration) && duration > 0. && duration <= 30. &&
+	if (action && action != ACTION_VHS_TRANSPORT && isfinite(duration) && duration > 0. && duration <= 30. &&
 	    (action != ACTION_CODEC_KEYFRAME || os_atomic_load_long(&a->keyframe_supported))) {
 		long idle = os_atomic_load_long(&a->slot);
 		long ms = (long)fmax(1., round(duration * 1000.));
@@ -115,6 +111,23 @@ static void trigger_action(void *data, calldata_t *call)
 	}
 	if (!ok)
 		os_atomic_inc_long(&a->rejected);
+	return ok;
+}
+
+bool retro_automation_trigger(struct retro_automation *a, const char *action, float duration)
+{
+	if (!a)
+		return false;
+	return enqueue_action(a, action, (double)duration);
+}
+
+static void trigger_action(void *data, calldata_t *call)
+{
+	struct retro_automation *a = data;
+	const char *name = NULL;
+	double duration = 0.;
+	bool ok = calldata_get_string(call, "action", &name) &&
+		  calldata_get_float(call, "duration", &duration) && enqueue_action(a, name, duration);
 	calldata_set_bool(call, "ok", ok);
 }
 

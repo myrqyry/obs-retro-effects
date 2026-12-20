@@ -11,6 +11,9 @@
 
 
 extern gs_texrender_t *create_or_reset_texrender(gs_texrender_t *render);
+extern gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render,
+							enum gs_color_format *current_format,
+							enum gs_color_format desired_format);
 extern void set_blending_parameters();
 extern void set_render_parameters();
 extern bool add_source_to_list(void *data, obs_source_t *source);

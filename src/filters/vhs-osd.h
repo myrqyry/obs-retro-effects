@@ -24,6 +24,10 @@ struct vhs_osd_state {
 	int mode, style, transport, speed, channel;
 	double seconds;
 	bool full_status;
+	bool show_date;
+	int year_offset;
+	bool blink_rec;
+	char custom_label[24];
 };
 
 bool vhs_osd_render(uint8_t *rgba, size_t capacity, const struct vhs_osd_state *state);

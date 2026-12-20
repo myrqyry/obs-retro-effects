@@ -23,6 +23,8 @@ struct dither_worker {
 	std::atomic<uint64_t> dropped{0};
 	bool stop = false, succeeded = false;
 	int width = 0, height = 0, levels = 1, method = 1;
+	bool serpentine = false;
+	float diffusion_strength = 1.0f;
 	uint64_t generation = 0;
 	uint8_t input[max_axis * max_axis * 4];
 	uint8_t output[max_axis * max_axis * 4];
@@ -42,9 +44,9 @@ struct dither_worker {
 			cached_palette = palette;
 			cached_metric = metric;
 		}
-		return retro_dither_diffuse_palette(input, width, height, width * 4, output, width * 4,
-						    static_cast<retro_dither_diffusion_method>(method), lut, scratch,
-						    max_axis * 9);
+		return retro_dither_diffuse_palette_ex(input, width, height, width * 4, output, width * 4,
+						       static_cast<retro_dither_diffusion_method>(method), lut, scratch,
+						       max_axis * 9, serpentine, diffusion_strength);
 	}
 
 	void run()
@@ -65,9 +67,10 @@ struct dither_worker {
 				ok = retro_dither_diffuse(input, width, height, width * 4, output, width * 4, levels,
 							  static_cast<retro_dither_diffusion_method>(method));
 #else
-				ok = retro_dither_diffuse_with_scratch(
+				ok = retro_dither_diffuse_with_scratch_ex(
 					input, width, height, width * 4, output, width * 4, levels,
-					static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9);
+					static_cast<retro_dither_diffusion_method>(method), scratch, max_axis * 9,
+					serpentine, diffusion_strength);
 #endif
 			}
 			const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -124,12 +127,12 @@ bool dither_worker_submit(dither_worker *worker, const uint8_t *pixels, int stri
 			  int method, uint64_t generation)
 {
 	return dither_worker_submit_palette(worker, pixels, stride, width, height, levels, method, generation, nullptr,
-					    RETRO_PALETTE_RGB);
+					    RETRO_PALETTE_RGB, false, 1.0f);
 }
 
 bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, int stride, int width, int height,
 				  int levels, int method, uint64_t generation, const struct retro_palette *palette,
-				  enum retro_palette_metric metric)
+				  enum retro_palette_metric metric, bool serpentine, float diffusion_strength)
 {
 	if (!worker || !pixels || width < 1 || height < 1 || width > max_axis || height > max_axis ||
 	    stride < width * 4 || levels < 1 || levels > 255 || method < 1 || method > 3 ||
@@ -149,6 +152,10 @@ bool dither_worker_submit_palette(dither_worker *worker, const uint8_t *pixels, 
 	worker->generation = generation;
 	worker->palette = palette ? *palette : retro_palette{};
 	worker->metric = metric;
+	worker->serpentine = serpentine;
+	worker->diffusion_strength = diffusion_strength;
+	worker->serpentine = serpentine;
+	worker->diffusion_strength = diffusion_strength;
 	worker->state = State::queued;
 	++worker->stats.submitted;
 	worker->stats.max_pending = 1;

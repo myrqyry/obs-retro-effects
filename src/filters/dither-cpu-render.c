@@ -99,7 +99,7 @@ static void submit_staged_frame(dither_filter_data_t *filter, int w, int h)
 				     filter->palette_id == RETRO_PALETTE_NONE ? filter->color_steps : 1,
 				     filter->dither_type - DITHER_TYPE_FLOYD + 1, filter->diffusion_generation,
 				     filter->palette_id == RETRO_PALETTE_NONE ? NULL : &filter->palette,
-				     filter->palette_metric);
+				     filter->palette_metric, filter->serpentine, filter->diffusion_strength);
 	gs_stagesurface_unmap(filter->diffusion_stage);
 }
 

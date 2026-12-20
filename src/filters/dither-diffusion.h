@@ -25,7 +25,20 @@ bool retro_dither_diffuse_with_scratch(const uint8_t *source, int width, int hei
                                       enum retro_dither_diffusion_method method,
                                       float *scratch, size_t scratch_floats);
 
+/* Serpentine (alternating row scan direction) and error-bleed strength variants. */
+bool retro_dither_diffuse_ex(const uint8_t *source, int width, int height, int source_stride, uint8_t *output,
+			     int output_stride, int levels, enum retro_dither_diffusion_method method,
+			     bool serpentine, float strength);
+bool retro_dither_diffuse_with_scratch_ex(const uint8_t *source, int width, int height, int source_stride,
+					  uint8_t *output, int output_stride, int levels,
+					  enum retro_dither_diffusion_method method, float *scratch,
+					  size_t scratch_floats, bool serpentine, float strength);
+
 /* Palette LUT is the shared 32^3 nearest-color RGBA table. Propagate actual RGB error. */
 bool retro_dither_diffuse_palette(const uint8_t *source, int width, int height, int source_stride, uint8_t *output,
 				  int output_stride, enum retro_dither_diffusion_method method, const uint8_t *lut,
 				  float *scratch, size_t scratch_floats);
+bool retro_dither_diffuse_palette_ex(const uint8_t *source, int width, int height, int source_stride,
+				     uint8_t *output, int output_stride, enum retro_dither_diffusion_method method,
+				     const uint8_t *lut, float *scratch, size_t scratch_floats, bool serpentine,
+				     float strength);

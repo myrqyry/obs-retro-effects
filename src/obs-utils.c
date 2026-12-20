@@ -10,6 +10,30 @@ gs_texrender_t *create_or_reset_texrender(gs_texrender_t *render)
 	return render;
 }
 
+gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render,
+						enum gs_color_format *current_format,
+						enum gs_color_format desired_format)
+{
+	if (desired_format == GS_UNKNOWN)
+		desired_format = GS_RGBA;
+	if (render && current_format && *current_format != GS_UNKNOWN && *current_format != desired_format) {
+		gs_texrender_destroy(render);
+		render = NULL;
+	}
+	if (!render) {
+		render = gs_texrender_create(desired_format, GS_ZS_NONE);
+		if (!render && desired_format != GS_RGBA) {
+			desired_format = GS_RGBA;
+			render = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		}
+	} else {
+		gs_texrender_reset(render);
+	}
+	if (current_format)
+		*current_format = render ? desired_format : GS_UNKNOWN;
+	return render;
+}
+
 void set_blending_parameters()
 {
 	gs_blend_state_push();
@@ -212,7 +236,8 @@ void get_input_source(base_filter_data_t *base)
 	const enum gs_color_format format = gs_get_format_from_space(source_space);
 
 	// Set up our input_texrender to catch the output texture.
-	base->input_texrender = create_or_reset_texrender(base->input_texrender);
+	base->input_texrender =
+		create_or_reset_texrender_format(base->input_texrender, &base->input_texrender_format, format);
 
 	// Start the rendering process with our correct color space params,
 	// And set up your texrender to recieve the created texture.

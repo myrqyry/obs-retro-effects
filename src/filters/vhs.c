@@ -55,6 +55,10 @@ void vhs_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_unset_user_value(settings, "vhs_osd_speed");
 	obs_data_unset_user_value(settings, "vhs_osd_channel");
 	obs_data_unset_user_value(settings, "vhs_osd_start");
+	obs_data_unset_user_value(settings, "vhs_osd_show_date");
+	obs_data_unset_user_value(settings, "vhs_osd_year_offset");
+	obs_data_unset_user_value(settings, "vhs_osd_blink_rec");
+	obs_data_unset_user_value(settings, "vhs_osd_label");
 	obs_data_release(settings);
 }
 
@@ -86,8 +90,22 @@ void vhs_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 		start = 0;
 	if (start > 359999)
 		start = 359999;
+	bool show_date = obs_data_get_bool(settings, "vhs_osd_show_date");
+	int year_offset = (int)obs_data_get_int(settings, "vhs_osd_year_offset");
+	if (year_offset < -100)
+		year_offset = -100;
+	if (year_offset > 100)
+		year_offset = 100;
+	bool blink_rec = obs_data_get_bool(settings, "vhs_osd_blink_rec");
+	const char *label = obs_data_get_string(settings, "vhs_osd_label");
+	char label_buf[24] = {0};
+	if (label && *label)
+		snprintf(label_buf, sizeof(label_buf), "%s", label);
+
 	bool changed = filter->osd.mode != mode || filter->osd.style != style || filter->osd.transport != transport ||
-		       filter->osd.speed != speed || filter->osd.channel != channel;
+		       filter->osd.speed != speed || filter->osd.channel != channel ||
+		       filter->osd.show_date != show_date || filter->osd.year_offset != year_offset ||
+		       filter->osd.blink_rec != blink_rec || strcmp(filter->osd.custom_label, label_buf) != 0;
 	if (filter->osd_last_second != start) {
 		filter->osd_clock = (double)start;
 		filter->osd_last_second = start;
@@ -102,6 +120,10 @@ void vhs_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings)
 	filter->osd.transport = transport;
 	filter->osd.speed = speed;
 	filter->osd.channel = channel;
+	filter->osd.show_date = show_date;
+	filter->osd.year_offset = year_offset;
+	filter->osd.blink_rec = blink_rec;
+	snprintf(filter->osd.custom_label, sizeof(filter->osd.custom_label), "%s", label_buf);
 
 	/* Migrate old saved values without overwriting the current setting. */
 	if (obs_data_has_user_value(settings, "vhs_wrinkle_occurrence_prob")) {
@@ -158,6 +180,10 @@ void vhs_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "vhs_osd_speed", VHS_OSD_SP);
 	obs_data_set_default_int(settings, "vhs_osd_channel", 3);
 	obs_data_set_default_int(settings, "vhs_osd_start", 0);
+	obs_data_set_default_bool(settings, "vhs_osd_show_date", false);
+	obs_data_set_default_int(settings, "vhs_osd_year_offset", 0);
+	obs_data_set_default_bool(settings, "vhs_osd_blink_rec", false);
+	obs_data_set_default_string(settings, "vhs_osd_label", "");
 }
 
 void vhs_filter_properties(retro_effects_filter_data_t *data, obs_properties_t *props)
@@ -279,6 +305,11 @@ void vhs_filter_properties(retro_effects_filter_data_t *data, obs_properties_t *
 	obs_property_list_add_int(speed, "EP", VHS_OSD_EP);
 	obs_properties_add_int(osd, "vhs_osd_channel", obs_module_text("RetroEffects.VHS.OSD.Channel"), 1, 125, 1);
 	obs_properties_add_int(osd, "vhs_osd_start", obs_module_text("RetroEffects.VHS.OSD.Start"), 0, 359999, 1);
+	obs_properties_add_bool(osd, "vhs_osd_show_date", obs_module_text("RetroEffects.VHS.OSD.ShowDate"));
+	obs_properties_add_int(osd, "vhs_osd_year_offset", obs_module_text("RetroEffects.VHS.OSD.YearOffset"), -100,
+			       100, 1);
+	obs_properties_add_bool(osd, "vhs_osd_blink_rec", obs_module_text("RetroEffects.VHS.OSD.BlinkRec"));
+	obs_properties_add_text(osd, "vhs_osd_label", obs_module_text("RetroEffects.VHS.OSD.Label"), OBS_TEXT_DEFAULT);
 	obs_properties_add_group(props, "vhs_osd_group", obs_module_text("RetroEffects.VHS.OSD.Group"),
 				 OBS_GROUP_NORMAL, osd);
 }
@@ -302,7 +333,9 @@ void vhs_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender =
+		create_or_reset_texrender_format(base->output_texrender, &base->output_texrender_format,
+						 base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;

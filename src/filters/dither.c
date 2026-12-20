@@ -45,6 +45,8 @@ void dither_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_unset_user_value(settings, "dither_palette_metric");
 	obs_data_unset_user_value(settings, "dither_mono");
 	obs_data_unset_user_value(settings, "dither_round");
+	obs_data_unset_user_value(settings, "dither_serpentine");
+	obs_data_unset_user_value(settings, "dither_diffusion_strength");
 	obs_data_unset_user_value(settings, "dither_contrast");
 	obs_data_unset_user_value(settings, "dither_gamma");
 	obs_data_unset_user_value(settings, "dither_offset_x");
@@ -99,6 +101,8 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 				    obs_data_get_string(settings, "dither_palette_file"));
 	filter->monochromatic = obs_data_get_bool(settings, "dither_mono");
 	filter->round_to_pixel = obs_data_get_bool(settings, "dither_round");
+	filter->serpentine = obs_data_get_bool(settings, "dither_serpentine");
+	filter->diffusion_strength = (float)obs_data_get_double(settings, "dither_diffusion_strength");
 	filter->contrast = (float)obs_data_get_double(settings, "dither_contrast") * 255.0f;
 	filter->gamma = (float)obs_data_get_double(settings, "dither_gamma");
 	filter->offset.x = (float)obs_data_get_double(settings, "dither_offset_x");
@@ -107,7 +111,12 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	    previous.color_steps != filter->color_steps || previous.monochromatic != filter->monochromatic ||
 	    previous.contrast != filter->contrast || previous.gamma != filter->gamma ||
 	    previous.offset.x != filter->offset.x || previous.offset.y != filter->offset.y ||
-	    previous.round_to_pixel != filter->round_to_pixel || previous.palette_id != filter->palette_id ||
+	    previous.round_to_pixel != filter->round_to_pixel ||
+	    previous.serpentine != filter->serpentine ||
+	    previous.diffusion_strength != filter->diffusion_strength ||
+	    previous.serpentine != filter->serpentine ||
+	    previous.diffusion_strength != filter->diffusion_strength ||
+	    previous.palette_id != filter->palette_id ||
 	    previous.palette_metric != filter->palette_metric || previous.palette.count != filter->palette.count ||
 	    memcmp(previous.palette.colors, filter->palette.colors, filter->palette.count * sizeof(uint32_t)))
 		dither_cpu_invalidate(filter);
@@ -186,6 +195,11 @@ void dither_filter_properties(retro_effects_filter_data_t *data, obs_properties_
 
 	obs_property_t *dither_round =
 		obs_properties_add_bool(props, "dither_round", obs_module_text("RetroEffects.Dither.RoundToPixel"));
+	obs_properties_add_bool(props, "dither_serpentine", obs_module_text("RetroEffects.Dither.Serpentine"));
+	obs_property_t *ds = obs_properties_add_float_slider(props, "dither_diffusion_strength",
+						       obs_module_text("RetroEffects.Dither.DiffusionStrength"),
+						       0.0, 1.0, 0.05);
+	UNUSED_PARAMETER(ds);
 	obs_property_set_modified_callback2(dither_round, dither_round_to_pixel_modified, data->active_filter_data);
 
 	// Contrast

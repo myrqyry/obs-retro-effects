@@ -22,7 +22,8 @@ bool dither_worker_submit(struct dither_worker *worker, const uint8_t *pixels, i
 			  int levels, int method, uint64_t generation);
 bool dither_worker_submit_palette(struct dither_worker *worker, const uint8_t *pixels, int stride, int width,
 				  int height, int levels, int method, uint64_t generation,
-				  const struct retro_palette *palette, enum retro_palette_metric metric);
+				  const struct retro_palette *palette, enum retro_palette_metric metric,
+				  bool serpentine, float diffusion_strength);
 bool dither_worker_take(struct dither_worker *worker, uint8_t *pixels, int width, int height, uint64_t generation);
 
 #ifdef __cplusplus

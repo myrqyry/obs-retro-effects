@@ -63,7 +63,7 @@ int main()
 		bool accepted = false;
 		for (int i = 0; i < 1000 && !accepted; ++i) {
 			accepted = dither_worker_submit_palette(worker, source.data(), stride, w, h, 3, mode, 50 + mode,
-								&palette, RETRO_PALETTE_OKLAB);
+								&palette, RETRO_PALETTE_OKLAB, false, 1.0f);
 			if (!accepted)
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}

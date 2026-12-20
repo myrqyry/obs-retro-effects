@@ -76,6 +76,8 @@ struct dither_filter_data {
 	int color_steps;
 	bool monochromatic;
 	bool round_to_pixel;
+	bool serpentine;
+	float diffusion_strength;
 	bool loading_effect;
 	bool reload_effect;
 };

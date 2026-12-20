@@ -2,11 +2,27 @@
 #include "../obs-utils.h"
 #include <math.h>
 
+static uint32_t glitch_rng_next(digital_glitch_filter_data_t *filter)
+{
+	uint64_t x = filter->rng_state ? filter->rng_state : 0x9e3779b97f4a7c15ULL;
+	x ^= x >> 12;
+	x ^= x << 25;
+	x ^= x >> 27;
+	filter->rng_state = x;
+	return (uint32_t)((x * 0x2545f4914f6cdd1dULL) >> 32);
+}
+
+static float glitch_rng_float(digital_glitch_filter_data_t *filter)
+{
+	return (float)(glitch_rng_next(filter) >> 8) / 16777216.0f;
+}
+
 void digital_glitch_create(retro_effects_filter_data_t *filter)
 {
 	digital_glitch_filter_data_t *data = bzalloc(sizeof(digital_glitch_filter_data_t));
 	filter->active_filter_data = data;
 	data->reload_effect = false;
+	data->rng_state = 0x517cc1b727220a95ULL ^ (uintptr_t)data;
 	digital_glitch_set_functions(filter);
 	obs_data_t *settings = obs_source_get_settings(filter->base->context);
 	da_init(data->horiz_grid);
@@ -243,7 +259,55 @@ void digital_glitch_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender =
+		create_or_reset_texrender_format(base->output_texrender, &base->output_texrender_format,
+						 base->input_texrender_format);
+
+	if (filter->horiz_dirty && filter->horiz_grid.num > 0) {
+		uint32_t w = (uint32_t)filter->horiz_grid.num;
+		if (!filter->horiz_grid_texture || filter->horiz_tex_width != w) {
+			if (filter->horiz_grid_texture)
+				gs_texture_destroy(filter->horiz_grid_texture);
+			filter->horiz_grid_texture = gs_texture_create(w, 1u, GS_R32F, 1u, NULL, GS_DYNAMIC);
+			filter->horiz_tex_width = filter->horiz_grid_texture ? w : 0u;
+			if (!filter->horiz_grid_texture)
+				blog(LOG_WARNING, "[obs-retro-effects] Horiz Grid Texture couldn't be created.");
+		}
+		if (filter->horiz_grid_texture)
+			gs_texture_set_image(filter->horiz_grid_texture, (const uint8_t *)filter->horiz_grid.array,
+					     w * sizeof(float), false);
+		filter->horiz_dirty = false;
+	}
+	if (filter->vert_dirty && filter->vert_grid.num > 0) {
+		uint32_t h = (uint32_t)filter->vert_grid.num;
+		if (!filter->vert_grid_texture || filter->vert_tex_height != h) {
+			if (filter->vert_grid_texture)
+				gs_texture_destroy(filter->vert_grid_texture);
+			filter->vert_grid_texture = gs_texture_create(1u, h, GS_R32F, 1u, NULL, GS_DYNAMIC);
+			filter->vert_tex_height = filter->vert_grid_texture ? h : 0u;
+			if (!filter->vert_grid_texture)
+				blog(LOG_WARNING, "[obs-retro-effects] Vert Grid Texture couldn't be created.");
+		}
+		if (filter->vert_grid_texture)
+			gs_texture_set_image(filter->vert_grid_texture, (const uint8_t *)filter->vert_grid.array,
+					     sizeof(float), false);
+		filter->vert_dirty = false;
+	}
+	if (filter->rgb_drift_dirty && filter->rgb_drift_grid.num > 0) {
+		uint32_t h = (uint32_t)filter->rgb_drift_grid.num;
+		if (!filter->rgb_drift_texture || filter->rgb_drift_tex_height != h) {
+			if (filter->rgb_drift_texture)
+				gs_texture_destroy(filter->rgb_drift_texture);
+			filter->rgb_drift_texture = gs_texture_create(1u, h, GS_R32F, 1u, NULL, GS_DYNAMIC);
+			filter->rgb_drift_tex_height = filter->rgb_drift_texture ? h : 0u;
+			if (!filter->rgb_drift_texture)
+				blog(LOG_WARNING, "[obs-retro-effects] RGB Drift Grid Texture couldn't be created.");
+		}
+		if (filter->rgb_drift_texture)
+			gs_texture_set_image(filter->rgb_drift_texture, (const uint8_t *)filter->rgb_drift_grid.array,
+					     sizeof(float), false);
+		filter->rgb_drift_dirty = false;
+	}
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -286,17 +350,14 @@ void digital_glitch_filter_video_render(retro_effects_filter_data_t *data)
 	set_render_parameters();
 	set_blending_parameters();
 
-	//const char *technique = filter->monochromatic ? "DrawMonoOrdered" : "DrawColorOrdered";
-	struct dstr technique;
-	dstr_init_copy(&technique, "Draw");
+	static const char *const technique = "Draw";
 
 	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
 		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, technique.array))
+		while (gs_effect_loop(effect, technique))
 			gs_draw_sprite(image, 0, base->width, base->height);
 		gs_texrender_end(base->output_texrender);
 	}
-	dstr_free(&technique);
 	gs_blend_state_pop();
 }
 
@@ -312,15 +373,15 @@ static void digital_glitch_set_functions(retro_effects_filter_data_t *filter)
 }
 
 /* Every iteration advances at least one element, even before update(). */
-static void fill_bands(fdDarray *grid, uint32_t minimum, uint32_t maximum)
+static void fill_bands(digital_glitch_filter_data_t *filter, fdDarray *grid, uint32_t minimum, uint32_t maximum)
 {
 	minimum = clamp_band_size(minimum);
 	maximum = clamp_band_size(maximum);
 	normalize_bands(&minimum, &maximum);
 	size_t i = 0;
 	while (i < grid->num) {
-		const float intensity = (float)rand() / (float)RAND_MAX;
-		const double r = (double)rand() / ((double)RAND_MAX + 1.0);
+		const float intensity = glitch_rng_float(filter);
+		const double r = (double)glitch_rng_float(filter);
 		const size_t size = minimum + (size_t)(r * (maximum - minimum + 1u));
 		const size_t remaining = grid->num - i;
 		const size_t end = i + (size < remaining ? size : remaining);
@@ -350,28 +411,12 @@ void digital_glitch_filter_video_tick(retro_effects_filter_data_t *data, float s
 			da_resize(filter->horiz_grid, data->base->width);
 		if (filter->vert_grid.num != data->base->height)
 			da_resize(filter->vert_grid, data->base->height);
-		fill_bands(&filter->horiz_grid, filter->min_block_width, filter->max_block_width);
-		fill_bands(&filter->vert_grid, filter->min_block_height, filter->max_block_height);
-		obs_enter_graphics();
-		if (filter->horiz_grid_texture) {
-			gs_texture_destroy(filter->horiz_grid_texture);
-		}
-		filter->horiz_grid_texture = gs_texture_create((uint32_t)filter->horiz_grid.num, 1u, GS_R32F, 1u,
-							       (const uint8_t **)&filter->horiz_grid.array, 0);
-		if (!filter->horiz_grid_texture) {
-			blog(LOG_WARNING, "Horiz Grid Texture couldn't be created.");
-		}
-		if (filter->vert_grid_texture) {
-			gs_texture_destroy(filter->vert_grid_texture);
-		}
-		filter->vert_grid_texture = gs_texture_create(1u, (uint32_t)filter->vert_grid.num, GS_R32F, 1u,
-							      (const uint8_t **)&filter->vert_grid.array, 0);
-		if (!filter->vert_grid_texture) {
-			blog(LOG_WARNING, "Vert Grid Texture couldn't be created.");
-		}
-		obs_leave_graphics();
+		fill_bands(filter, &filter->horiz_grid, filter->min_block_width, filter->max_block_width);
+		fill_bands(filter, &filter->vert_grid, filter->min_block_height, filter->max_block_height);
+		filter->horiz_dirty = true;
+		filter->vert_dirty = true;
 		float interval =
-			(float)rand() / (float)RAND_MAX * (filter->block_interval.y - filter->block_interval.x) +
+			glitch_rng_float(filter) * (filter->block_interval.y - filter->block_interval.x) +
 			filter->block_interval.x;
 
 		filter->grid_next_update = filter->local_time + interval;
@@ -379,18 +424,9 @@ void digital_glitch_filter_video_tick(retro_effects_filter_data_t *data, float s
 	if (filter->local_time >= filter->rgb_drift_next_update || filter->rgb_drift_grid.num != data->base->height) {
 		if (filter->rgb_drift_grid.num != data->base->height)
 			da_resize(filter->rgb_drift_grid, data->base->height);
-		fill_bands(&filter->rgb_drift_grid, filter->min_rgb_drift_height, filter->max_rgb_drift_height);
-		obs_enter_graphics();
-		if (filter->rgb_drift_texture) {
-			gs_texture_destroy(filter->rgb_drift_texture);
-		}
-		filter->rgb_drift_texture = gs_texture_create(1u, (uint32_t)filter->rgb_drift_grid.num, GS_R32F, 1u,
-							      (const uint8_t **)&filter->rgb_drift_grid.array, 0);
-		if (!filter->rgb_drift_texture) {
-			blog(LOG_WARNING, "Vert Grid Texture couldn't be created.");
-		}
-		obs_leave_graphics();
-		float interval = (float)rand() / (float)RAND_MAX *
+		fill_bands(filter, &filter->rgb_drift_grid, filter->min_rgb_drift_height, filter->max_rgb_drift_height);
+		filter->rgb_drift_dirty = true;
+		float interval = glitch_rng_float(filter) *
 					 (filter->rgb_drift_interval.y - filter->rgb_drift_interval.x) +
 				 filter->rgb_drift_interval.x;
 

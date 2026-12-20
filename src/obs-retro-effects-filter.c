@@ -52,7 +52,9 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 	filter->base->context = source;
 	filter->base->wet_mix = 1.f;
 	filter->base->input_texrender = create_or_reset_texrender(filter->base->input_texrender);
+	filter->base->input_texrender_format = GS_RGBA;
 	filter->base->output_texrender = create_or_reset_texrender(filter->base->output_texrender);
+	filter->base->output_texrender_format = GS_RGBA;
 	filter->base->param_output_image = NULL;
 	filter->base->rendered = false;
 	filter->base->rendering = false;
@@ -63,7 +65,8 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 	filter->automation = retro_automation_create(filter);
 	load_output_effect(filter);
 	obs_source_update(source, settings);
-	filter->base->effect_hotkeys = effect_hotkeys_register(source);
+	filter->base->effect_hotkeys =
+		effect_hotkeys_register_ex(source, filter->automation, &filter->base->action_hotkeys);
 
 	return filter;
 }
@@ -72,7 +75,7 @@ static void retro_effects_filter_destroy(void *data)
 {
 	// This function should clear up all memory the plugin uses.
 	retro_effects_filter_data_t *filter = data;
-	effect_hotkeys_unregister(filter->base->effect_hotkeys);
+	effect_hotkeys_unregister_ex(filter->base->effect_hotkeys, filter->base->action_hotkeys);
 
 	obs_enter_graphics();
 	if (filter->base->input_texrender) {
