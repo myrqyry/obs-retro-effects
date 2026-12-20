@@ -79,10 +79,57 @@ static void verify_reusable_scratch(void)
     puts("ERROR_DIFFUSION_SCRATCH_PARITY_PASS");
 }
 
+static void verify_serpentine_and_strength_parity(void)
+{
+	enum { w = 23, h = 15, stride = w * 4 + 4 };
+	uint8_t source[stride * h], out_a[stride * h], out_b[stride * h];
+	float work[w * 9];
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x) {
+			size_t i = (size_t)y * stride + (size_t)x * 4;
+			source[i] = (uint8_t)((x * 13 + y * 23) & 255);
+			source[i + 1] = (uint8_t)((x * 7 + y * 29) & 255);
+			source[i + 2] = (uint8_t)((x * 17 + y * 11) & 255);
+			source[i + 3] = 255;
+		}
+	for (int method = RETRO_DITHER_FLOYD; method <= RETRO_DITHER_SIERRA_LITE; ++method) {
+		memset(out_a, 0x5a, sizeof(out_a));
+		memset(out_b, 0x5a, sizeof(out_b));
+		assert(retro_dither_diffuse_with_scratch(source, w, h, stride, out_a, stride, 2,
+						 (enum retro_dither_diffusion_method)method, work, w * 9));
+		assert(retro_dither_diffuse_with_scratch_ex(source, w, h, stride, out_b, stride, 2,
+							(enum retro_dither_diffusion_method)method, work, w * 9,
+							false, 1.0f));
+		assert(memcmp(out_a, out_b, sizeof(out_a)) == 0);
+
+		memset(out_a, 0, sizeof(out_a));
+		memset(out_b, 0, sizeof(out_b));
+		assert(retro_dither_diffuse_with_scratch_ex(source, w, h, stride, out_a, stride, 2,
+							(enum retro_dither_diffusion_method)method, work, w * 9,
+							false, 1.0f));
+		assert(retro_dither_diffuse_with_scratch_ex(source, w, h, stride, out_b, stride, 2,
+							(enum retro_dither_diffusion_method)method, work, w * 9,
+							true, 1.0f));
+		assert(memcmp(out_a, out_b, sizeof(out_a)) != 0);
+
+		memset(out_a, 0, sizeof(out_a));
+		memset(out_b, 0, sizeof(out_b));
+		assert(retro_dither_diffuse_with_scratch_ex(source, w, h, stride, out_a, stride, 2,
+							(enum retro_dither_diffusion_method)method, work, w * 9,
+							true, 0.0f));
+		assert(retro_dither_diffuse_with_scratch_ex(source, w, h, stride, out_b, stride, 2,
+							(enum retro_dither_diffusion_method)method, work, w * 9,
+							true, 1.0f));
+		assert(memcmp(out_a, out_b, sizeof(out_a)) != 0);
+	}
+	puts("ERROR_DIFFUSION_SERPENTINE_STRENGTH_PARITY_PASS");
+}
+
 int main(void)
 {
 	verify_two_pixels();
 	verify_methods();
 	verify_reusable_scratch();
+	verify_serpentine_and_strength_parity();
 	return 0;
 }
