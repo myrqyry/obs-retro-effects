@@ -67,6 +67,15 @@ struct worker_snapshot {
 	struct codec_worker_stats codec;
 	struct dither_worker_stats diffusion;
 };
+struct retro_tween_state {
+	bool active;
+	char key[64];
+	char easing[24];
+	double start_val;
+	double target_val;
+	float elapsed;
+	float duration;
+};
 struct retro_automation {
 	obs_source_t *source;
 	volatile long slot;
@@ -78,6 +87,7 @@ struct retro_automation {
 	struct worker_snapshot snapshot;
 	enum action_kind running;
 	float elapsed, duration, start;
+	struct retro_tween_state tween;
 };
 
 static void emit_state(struct retro_automation *a, enum action_kind action, const char *state, int effect)
@@ -256,6 +266,57 @@ static void get_telemetry(void *data, calldata_t *call)
 	obs_data_release(doc);
 }
 
+static double retro_tween_ease(const char *easing, double t)
+{
+	if (t <= 0.0)
+		return 0.0;
+	if (t >= 1.0)
+		return 1.0;
+	if (easing && strcmp(easing, "ease_in") == 0)
+		return t * t;
+	if (easing && strcmp(easing, "ease_out") == 0)
+		return 1.0 - (1.0 - t) * (1.0 - t);
+	if (easing && strcmp(easing, "ease_in_out") == 0)
+		return t < 0.5 ? 2.0 * t * t : 1.0 - pow(-2.0 * t + 2.0, 2.0) / 2.0;
+	return t;
+}
+
+static void tween_param_proc(void *data, calldata_t *call)
+{
+	struct retro_automation *a = data;
+	const char *key = NULL;
+	const char *easing = "linear";
+	double target = 0.0;
+	double duration = 0.0;
+	bool ok = false;
+	if (calldata_get_string(call, "key", &key) && key && *key &&
+	    calldata_get_float(call, "target", &target) && isfinite(target) &&
+	    calldata_get_float(call, "duration", &duration) && isfinite(duration) &&
+	    duration > 0.0 && duration <= 30.0) {
+		const char *ease_arg = NULL;
+		if (calldata_get_string(call, "easing", &ease_arg) && ease_arg && *ease_arg)
+			easing = ease_arg;
+		obs_data_t *settings = obs_source_get_settings(a->source);
+		double start_val = settings ? obs_data_get_double(settings, key) : 0.0;
+		if (settings)
+			obs_data_release(settings);
+		if (pthread_mutex_trylock(&a->snapshot_lock) == 0) {
+			a->tween.active = true;
+			snprintf(a->tween.key, sizeof(a->tween.key), "%s", key);
+			snprintf(a->tween.easing, sizeof(a->tween.easing), "%s", easing);
+			a->tween.start_val = start_val;
+			a->tween.target_val = target;
+			a->tween.elapsed = 0.0f;
+			a->tween.duration = (float)duration;
+			ok = true;
+			pthread_mutex_unlock(&a->snapshot_lock);
+		}
+	}
+	if (!ok)
+		os_atomic_inc_long(&a->rejected);
+	calldata_set_bool(call, "ok", ok);
+}
+
 struct retro_automation *retro_automation_create(retro_effects_filter_data_t *filter)
 {
 	struct retro_automation *a = bzalloc(sizeof(*a));
@@ -270,6 +331,8 @@ struct retro_automation *retro_automation_create(retro_effects_filter_data_t *fi
 	proc_handler_add(ph, "void retro_set_vhs_transport(in int transport, out bool ok)", set_transport, a);
 	proc_handler_add(ph, "void retro_apply_preset(in string name, in bool builtin, out bool ok)",
 			 apply_named_preset, a);
+	proc_handler_add(ph, "void retro_tween_param(in string key, in float target, in float duration, in string easing, out bool ok)",
+			 tween_param_proc, a);
 	return a;
 }
 
@@ -325,6 +388,28 @@ void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
 	if (!a || !filter->active_filter_data || !isfinite(seconds) || seconds < 0.f)
 		return;
 	int effect = filter->active_filter;
+	bool run_tween = false;
+	struct retro_tween_state tw = {0};
+	if (a->snapshot_lock_ready && pthread_mutex_trylock(&a->snapshot_lock) == 0) {
+		if (a->tween.active) {
+			a->tween.elapsed += seconds;
+			tw = a->tween;
+			if (a->tween.elapsed >= a->tween.duration)
+				a->tween.active = false;
+			run_tween = true;
+		}
+		pthread_mutex_unlock(&a->snapshot_lock);
+	}
+	if (run_tween) {
+		double t = tw.duration > 0.f ? (double)(tw.elapsed / tw.duration) : 1.0;
+		double val = tw.start_val + (tw.target_val - tw.start_val) * retro_tween_ease(tw.easing, t);
+		obs_data_t *settings = obs_source_get_settings(a->source);
+		if (settings) {
+			obs_data_set_double(settings, tw.key, val);
+			obs_source_update(a->source, settings);
+			obs_data_release(settings);
+		}
+	}
 	publish_worker_snapshot(a, filter);
 	if (effect == RETRO_FILTER_CODEC) {
 		uint64_t count = codec_confirmed_keyframes(filter->active_filter_data);

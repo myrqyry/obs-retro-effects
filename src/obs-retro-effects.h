@@ -71,4 +71,6 @@ struct retro_effects_filter_data {
 	// Parameters go here
 	int frames_to_skip;
 	int frames_skipped;
+	int chain_secondary_filter;
+	bool chain_enabled;
 };
