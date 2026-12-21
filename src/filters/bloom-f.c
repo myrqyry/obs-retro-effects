@@ -179,7 +179,6 @@ void bloom_f_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -201,6 +200,9 @@ void bloom_f_filter_video_render(retro_effects_filter_data_t *data)
 	gs_texrender_t *tmp = base->output_texrender;
 	base->output_texrender = data->bloom_data->output;
 	data->bloom_data->output = tmp;
+	enum gs_color_format format_tmp = base->output_texrender_format;
+	base->output_texrender_format = data->bloom_data->output_format;
+	data->bloom_data->output_format = format_tmp;
 }
 
 static void bloom_f_set_functions(retro_effects_filter_data_t *filter)

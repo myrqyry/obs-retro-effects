@@ -69,6 +69,8 @@ struct worker_snapshot {
 };
 struct retro_tween_state {
 	bool active;
+	int effect;
+	long base;
 	char key[64];
 	char easing[24];
 	double start_val;
@@ -281,39 +283,84 @@ static double retro_tween_ease(const char *easing, double t)
 	return t;
 }
 
-static void tween_param_proc(void *data, calldata_t *call)
+static obs_property_t *find_property_recursive(obs_properties_t *props, const char *key)
 {
-	struct retro_automation *a = data;
-	const char *key = NULL;
-	const char *easing = "linear";
-	double target = 0.0;
-	double duration = 0.0;
+	if (!props || !key)
+		return NULL;
+	for (obs_property_t *p = obs_properties_first(props); p; obs_property_next(&p)) {
+		if (!strcmp(obs_property_name(p), key))
+			return p;
+		if (obs_property_get_type(p) == OBS_PROPERTY_GROUP) {
+			obs_property_t *found = find_property_recursive(obs_property_group_content(p), key);
+			if (found)
+				return found;
+		}
+	}
+	return NULL;
+}
+
+bool retro_automation_tween_param(struct retro_automation *a, const char *key, float target, float duration,
+				  const char *easing)
+{
 	bool ok = false;
-	if (calldata_get_string(call, "key", &key) && key && *key &&
-	    calldata_get_float(call, "target", &target) && isfinite(target) &&
-	    calldata_get_float(call, "duration", &duration) && isfinite(duration) &&
-	    duration > 0.0 && duration <= 30.0) {
-		const char *ease_arg = NULL;
-		if (calldata_get_string(call, "easing", &ease_arg) && ease_arg && *ease_arg)
-			easing = ease_arg;
-		obs_data_t *settings = obs_source_get_settings(a->source);
-		double start_val = settings ? obs_data_get_double(settings, key) : 0.0;
-		if (settings)
-			obs_data_release(settings);
-		if (pthread_mutex_trylock(&a->snapshot_lock) == 0) {
-			a->tween.active = true;
-			snprintf(a->tween.key, sizeof(a->tween.key), "%s", key);
-			snprintf(a->tween.easing, sizeof(a->tween.easing), "%s", easing);
-			a->tween.start_val = start_val;
-			a->tween.target_val = target;
-			a->tween.elapsed = 0.0f;
-			a->tween.duration = (float)duration;
-			ok = true;
-			pthread_mutex_unlock(&a->snapshot_lock);
+	if (a && key && *key && strlen(key) < sizeof(a->tween.key) && isfinite(target) && isfinite(duration) &&
+	    duration > 0.f && duration <= 30.f) {
+		long slot = os_atomic_load_long(&a->slot);
+		int effect = slot_effect(slot);
+		if (effect != 0 && slot % SLOT_SCALE == 0 && a->snapshot_lock_ready) {
+			obs_data_t *settings = obs_source_get_settings(a->source);
+			obs_properties_t *props = NULL;
+			if (settings && (int)obs_data_get_int(settings, "filter_type") == effect)
+				props = obs_source_properties(a->source);
+			obs_property_t *prop = props ? find_property_recursive(props, key) : NULL;
+			bool valid = false;
+			if (prop && obs_property_get_type(prop) == OBS_PROPERTY_FLOAT) {
+				const double minimum = obs_property_float_min(prop);
+				const double maximum = obs_property_float_max(prop);
+				valid = target >= minimum && target <= maximum;
+			}
+			double start_val = valid ? obs_data_get_double(settings, key) : 0.0;
+			if (props)
+				obs_properties_destroy(props);
+			if (settings)
+				obs_data_release(settings);
+			if (valid && pthread_mutex_trylock(&a->snapshot_lock) == 0) {
+				a->tween.active = true;
+				a->tween.effect = effect;
+				a->tween.base = slot_base(slot);
+				snprintf(a->tween.key, sizeof(a->tween.key), "%s", key);
+				snprintf(a->tween.easing, sizeof(a->tween.easing), "%s",
+					 easing && *easing ? easing : "linear");
+				a->tween.start_val = start_val;
+				a->tween.target_val = target;
+				a->tween.elapsed = 0.0f;
+				a->tween.duration = duration;
+				ok = true;
+				pthread_mutex_unlock(&a->snapshot_lock);
+			}
 		}
 	}
 	if (!ok)
 		os_atomic_inc_long(&a->rejected);
+	return ok;
+}
+
+static void tween_param_proc(void *data, calldata_t *call)
+{
+	struct retro_automation *a = data;
+	const char *key = NULL;
+	const char *easing = NULL;
+	double target = 0.0;
+	double duration = 0.0;
+	bool ok = false;
+	if (calldata_get_string(call, "key", &key) && calldata_get_float(call, "target", &target) &&
+	    calldata_get_float(call, "duration", &duration)) {
+		if (!calldata_get_string(call, "easing", &easing))
+			easing = NULL;
+		ok = retro_automation_tween_param(a, key, (float)target, (float)duration, easing);
+	} else {
+		os_atomic_inc_long(&a->rejected);
+	}
 	calldata_set_bool(call, "ok", ok);
 }
 
@@ -390,7 +437,10 @@ void retro_automation_tick(retro_effects_filter_data_t *filter, float seconds)
 	int effect = filter->active_filter;
 	bool run_tween = false;
 	struct retro_tween_state tw = {0};
+	long current_slot = os_atomic_load_long(&a->slot);
 	if (a->snapshot_lock_ready && pthread_mutex_trylock(&a->snapshot_lock) == 0) {
+		if (a->tween.active && (a->tween.effect != effect || a->tween.base != slot_base(current_slot)))
+			a->tween.active = false;
 		if (a->tween.active) {
 			a->tween.elapsed += seconds;
 			tw = a->tween;

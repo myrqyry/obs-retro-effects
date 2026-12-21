@@ -157,7 +157,8 @@ bool retro_video_obs_matches(const struct retro_video_obs *state, const struct r
 	       a->fps == options->fps && a->bitrate == options->bitrate && a->gop_size == options->gop_size &&
 	       a->cinepak_codebook_passes == options->cinepak_codebook_passes &&
 	       a->svq1_motion_estimation == options->svq1_motion_estimation &&
-	       a->mjpeg_quantizer == options->mjpeg_quantizer;
+	       a->mjpeg_quantizer == options->mjpeg_quantizer && a->drop_keyframes == options->drop_keyframes &&
+	       a->pframe_repeat == options->pframe_repeat && a->packet_corrupt_rate == options->packet_corrupt_rate;
 }
 
 /* Retro Effects draws straight-alpha intermediate textures. Its existing

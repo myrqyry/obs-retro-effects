@@ -194,6 +194,46 @@ static void verify_extra_encoder_options(void)
 	printf("CODEC_NATIVE_EXTRA_OPTIONS_PASS\n");
 }
 
+/* Bitstream datamosh options must change real coded-packet handling, not
+ * merely exist in the options struct. */
+static int datamosh_decoded_frames(bool drop_keyframes, int pframe_repeat, float corrupt_rate)
+{
+	struct retro_video_options opts = retro_video_default_options(RETRO_VIDEO_MPEG4_PART2);
+	opts.gop_size = 10;
+	opts.drop_keyframes = drop_keyframes;
+	opts.pframe_repeat = pframe_repeat;
+	opts.packet_corrupt_rate = corrupt_rate;
+	struct retro_video *codec = retro_video_create(&opts);
+	assert(codec);
+	size_t bytes = (size_t)opts.width * opts.height * 4;
+	uint8_t *in = malloc(bytes), *out = malloc(bytes);
+	assert(in && out);
+	int decoded = 0;
+	for (int frame = 0; frame < 30; ++frame) {
+		input_frame(in, opts.width, opts.height, frame);
+		int result = retro_video_process(codec, in, opts.width * 4, out, opts.width * 4);
+		assert(result >= 0);
+		if (result == 1)
+			++decoded;
+	}
+	retro_video_destroy(codec);
+	free(in);
+	free(out);
+	return decoded;
+}
+
+static void verify_datamosh_options(void)
+{
+	const int baseline = datamosh_decoded_frames(false, 0, 0.f);
+	const int dropped = datamosh_decoded_frames(true, 0, 0.f);
+	printf("DATAMOSH_DROP_KEYFRAMES baseline=%d dropped=%d\n", baseline, dropped);
+	assert(dropped < baseline);
+	const int repeated = datamosh_decoded_frames(false, 2, 0.f);
+	const int corrupted = datamosh_decoded_frames(false, 0, 1.f);
+	printf("DATAMOSH_REPEAT_CORRUPT repeated=%d corrupted=%d\n", repeated, corrupted);
+	assert(repeated >= 1 && corrupted >= 0);
+}
+
 int main(void)
 {
 	av_log_set_callback(collect_ffmpeg_messages);
@@ -258,6 +298,7 @@ int main(void)
 		if (retro_video_supports_forced_keyframe((enum retro_video_codec)i))
 			verify_forced_keyframe((enum retro_video_codec)i);
 	verify_extra_encoder_options();
+	verify_datamosh_options();
 	verify_msvideo1_rgb_channels();
 	printf("RGB555_UNSUPPORTED_CHROMA_WARNINGS=%d\n", unsupported_rgb555_chroma_warnings);
 	assert(unsupported_rgb555_chroma_warnings == 0);

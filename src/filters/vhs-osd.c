@@ -101,15 +101,15 @@ bool vhs_osd_render(uint8_t *rgba, size_t capacity, const struct vhs_osd_state *
 			     : s->transport == VHS_OSD_FAST_FORWARD ? "FF"
 								    : "STOP";
 	const char *speed = s->speed == VHS_OSD_LP ? "LP" : s->speed == VHS_OSD_EP ? "EP" : "SP";
-	char channel[32];
+	char label_buf[24];
 	if (s->custom_label[0]) {
 		size_t n = 0;
-		for (; s->custom_label[n] && n < sizeof(channel) - 1; ++n)
-			channel[n] = (char)toupper((unsigned char)s->custom_label[n]);
-		channel[n] = '\0';
+		for (; s->custom_label[n] && n < sizeof(label_buf) - 1; ++n)
+			label_buf[n] = (char)toupper((unsigned char)s->custom_label[n]);
+		label_buf[n] = '\0';
 	} else {
 		int ch = s->channel < 1 ? 1 : s->channel > 125 ? 125 : s->channel;
-		snprintf(channel, sizeof(channel), "CH %02d", ch);
+		snprintf(label_buf, sizeof(label_buf), "CH %02d", ch);
 	}
 
 	char date_line[24] = {0};
@@ -132,72 +132,23 @@ bool vhs_osd_render(uint8_t *rgba, size_t capacity, const struct vhs_osd_state *
 		}
 	}
 
-
+	const char *motion_label = motion;
+	if (s->blink_rec && s->transport == VHS_OSD_REC && (second % 2u) == 1u)
+		motion_label = "   ";
 	if (s->style == VHS_OSD_CAMCORDER) {
 		/* Separate viewfinder layout: only text indicators, no recording
 		 * dot, circle, reticle, blinking border, or fake camera HUD. */
-		const char *motion_label = motion;
-		if (s->blink_rec && s->transport == VHS_OSD_REC && (second % 2u) == 1u)
-			motion_label = "   ";
 		text(rgba, 18, 18, speed);
 		text(rgba, 245, 18, s->transport == VHS_OSD_STOP ? "STBY" : motion_label);
-		if (s->show_date) {
-			time_t now = time(NULL);
-			struct tm tm_buf;
-#if defined(_WIN32)
-			localtime_s(&tm_buf, &now);
-#else
-			localtime_r(&now, &tm_buf);
-#endif
-			static const char *const months[12] = {
-				"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-				"JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
-			};
-			int year = tm_buf.tm_year + 1900 + s->year_offset;
-			if (year < 0)
-				year = 0;
-			char date_buf[20];
-			snprintf(date_buf, sizeof(date_buf), "%s %02d %04d",
-				 months[tm_buf.tm_mon % 12], tm_buf.tm_mday, year);
-			text(rgba, 18, 188, date_buf);
-		}
+		if (date_line[0])
+			text(rgba, 18, 188, date_line);
 		text(rgba, 18, 207, counter);
 	} else {
-		const char *motion_label = motion;
-		if (s->blink_rec && s->transport == VHS_OSD_REC && (second % 2u) == 1u)
-			motion_label = "   ";
-		char label_buf[24];
-		if (s->custom_label[0]) {
-			size_t n = 0;
-			for (; s->custom_label[n] && n < sizeof(label_buf) - 1; ++n)
-				label_buf[n] = (char)toupper((unsigned char)s->custom_label[n]);
-			label_buf[n] = '\0';
-		} else {
-			snprintf(label_buf, sizeof(label_buf), "%.23s", channel);
-		}
 		text(rgba, 18, 18, motion_label);
 		text(rgba, 265, 18, label_buf);
 		text(rgba, 18, 207, speed);
-		if (s->show_date) {
-			time_t now = time(NULL);
-			struct tm tm_buf;
-#if defined(_WIN32)
-			localtime_s(&tm_buf, &now);
-#else
-			localtime_r(&now, &tm_buf);
-#endif
-			static const char *const months[12] = {
-				"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-				"JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
-			};
-			int year = tm_buf.tm_year + 1900 + s->year_offset;
-			if (year < 0)
-				year = 0;
-			char date_buf[20];
-			snprintf(date_buf, sizeof(date_buf), "%s %02d %04d",
-				 months[tm_buf.tm_mon % 12], tm_buf.tm_mday, year);
-			text(rgba, 116, 188, date_buf);
-		}
+		if (date_line[0])
+			text(rgba, 116, 188, date_line);
 		text(rgba, 116, 207, counter);
 	}
 	return true;

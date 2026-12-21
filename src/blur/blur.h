@@ -19,8 +19,9 @@ struct blur_data {
 	gs_effect_t *dual_kawase_down_effect;
 
 	gs_texrender_t *blur_buffer_1;
-	gs_texrender_t *blur_buffer_2;
 	gs_texrender_t *blur_output;
+	enum gs_color_format blur_buffer_1_format;
+	enum gs_color_format blur_output_format;
 
 	uint32_t device_type;
 
@@ -41,6 +42,7 @@ struct blur_data {
 
 	// Kawase Blur
 	gs_texrender_t *kawase_levels[KAWASE_MAX_LEVELS];
+	enum gs_color_format kawase_levels_format[KAWASE_MAX_LEVELS];
 	bool kawase_load_attempted;
 };
 

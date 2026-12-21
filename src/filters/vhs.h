@@ -31,10 +31,6 @@ struct vhs_filter_data {
 	double osd_last_status_change;
 	int osd_last_second;
 	bool osd_dirty;
-	bool osd_show_date;
-	int osd_year_offset;
-	bool osd_blink_rec;
-	char osd_custom_label[24];
 	bool automation_flash;
 
 	float tape_wrinkle_occurrence;

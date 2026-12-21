@@ -268,8 +268,8 @@ static bool signal_draw(gs_effect_t *effect, gs_texture_t *source, gs_texrender_
 static void ntsc_packed_test(void)
 {
 	obs_enter_graphics();
-	gs_effect_t *encode = load_shader_effect(NULL, "/shaders/ntsc-encode.effect");
-	gs_effect_t *decode = load_shader_effect(NULL, "/shaders/ntsc-decode.effect");
+	gs_effect_t *encode = retro_effect_cache_acquire("/shaders/ntsc-encode.effect", retro_effect_device_defines());
+	gs_effect_t *decode = retro_effect_cache_acquire("/shaders/ntsc-decode.effect", retro_effect_device_defines());
 	CHECK(encode && decode);
 	if (!encode || !decode)
 		goto done;
@@ -339,9 +339,9 @@ static void ntsc_packed_test(void)
 	gs_texture_destroy(input);
 done:
 	if (encode)
-		gs_effect_destroy(encode);
+		retro_effect_cache_release(encode);
 	if (decode)
-		gs_effect_destroy(decode);
+		retro_effect_cache_release(decode);
 	obs_leave_graphics();
 }
 

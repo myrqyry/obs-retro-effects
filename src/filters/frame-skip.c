@@ -59,7 +59,6 @@ void frame_skip_filter_video_render(retro_effects_filter_data_t *data)
 	} else {
 		get_input_source(base);
 		if (!base->input_texture_generated) {
-			base->rendering = false;
 			skip_filter_frame(base);
 			return;
 		}
@@ -67,6 +66,9 @@ void frame_skip_filter_video_render(retro_effects_filter_data_t *data)
 		gs_texrender_t *tmp = base->output_texrender;
 		base->output_texrender = base->input_texrender;
 		base->input_texrender = tmp;
+		enum gs_color_format format_tmp = base->output_texrender_format;
+		base->output_texrender_format = base->input_texrender_format;
+		base->input_texrender_format = format_tmp;
 
 		filter->frames_skipped = 0;
 		filter->has_frame = true;

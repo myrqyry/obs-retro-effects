@@ -80,6 +80,9 @@ struct codec_filter_data {
 	float video_elapsed;
 	bool video_due, historical_profile, video_alpha;
 	int video_framing, video_wet;
+	bool video_drop_keyframes;
+	int video_pframe_repeat;
+	float video_corrupt_rate;
 #endif
 };
 

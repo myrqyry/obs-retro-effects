@@ -616,6 +616,11 @@ alpha** (on by default) uses the current source transparency instead of
 opaque codec output. Both controls remain available with historical
 profiles or custom settings.
 
+**Bitstream datamosh** exposes packet-level controls for real codecs:
+**Drop keyframes after the first**, **Repeat P-frames**, and **Corrupt
+packet rate (%)**. These alter locally encoded packets before decoding;
+all default to off so ordinary codec rendering is unchanged.
+
 These dimensions are **illustrative starter profiles**, not claims about
 every historical device. Each codec now has its own remembered controls,
 rather than sharing and overwriting one generic panel:

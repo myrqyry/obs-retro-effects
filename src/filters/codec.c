@@ -29,7 +29,7 @@ void codec_destroy(retro_effects_filter_data_t *filter)
 	codec_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_codec) {
-		gs_effect_destroy(data->effect_codec);
+		retro_effect_cache_release(data->effect_codec);
 	}
 	if (data->texrender_downsampled_input) {
 		gs_texrender_destroy(data->texrender_downsampled_input);
@@ -73,6 +73,9 @@ void codec_unset_settings(retro_effects_filter_data_t *filter)
 	obs_data_unset_user_value(settings, "codec_video_framing");
 	obs_data_unset_user_value(settings, "codec_video_wet");
 	obs_data_unset_user_value(settings, "codec_video_alpha");
+	obs_data_unset_user_value(settings, "codec_video_drop_keyframes");
+	obs_data_unset_user_value(settings, "codec_video_pframe_repeat");
+	obs_data_unset_user_value(settings, "codec_video_corrupt_rate");
 #endif
 	obs_data_release(settings);
 }
@@ -240,6 +243,12 @@ void codec_filter_update(retro_effects_filter_data_t *data, obs_data_t *settings
 	filter->video_framing = codec_clamp((int)obs_data_get_int(settings, "codec_video_framing"), 0, 2);
 	filter->video_wet = codec_clamp((int)obs_data_get_int(settings, "codec_video_wet"), 0, 100);
 	filter->video_alpha = obs_data_get_bool(settings, "codec_video_alpha");
+	filter->video_drop_keyframes = obs_data_get_bool(settings, "codec_video_drop_keyframes");
+	filter->video_pframe_repeat = codec_clamp((int)obs_data_get_int(settings, "codec_video_pframe_repeat"), 0, 8);
+	const double corrupt_rate = obs_data_get_double(settings, "codec_video_corrupt_rate");
+	const float corrupt_percent = isfinite(corrupt_rate) ? (float)corrupt_rate : 0.f;
+	const float clamped_percent = corrupt_percent < 0.f ? 0.f : corrupt_percent > 100.f ? 100.f : corrupt_percent;
+	filter->video_corrupt_rate = clamped_percent / 100.f;
 	/* The old globally shared settings can represent only one codec. Mark
 	 * their original owner once, so other modes start with honest defaults.
 	 * When the filter currently uses RPZA, treat stale video settings as
@@ -320,6 +329,9 @@ void codec_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "codec_video_framing", 0);
 	obs_data_set_default_int(settings, "codec_video_wet", 100);
 	obs_data_set_default_bool(settings, "codec_video_alpha", true);
+	obs_data_set_default_bool(settings, "codec_video_drop_keyframes", false);
+	obs_data_set_default_int(settings, "codec_video_pframe_repeat", 0);
+	obs_data_set_default_double(settings, "codec_video_corrupt_rate", 0.0);
 	obs_data_set_default_int(settings, "codec_video_fps", 10);
 	obs_data_set_default_int(settings, "codec_video_bitrate", 64000);
 	obs_data_set_default_int(settings, "codec_video_gop", 30);
@@ -368,6 +380,9 @@ static void codec_set_visibility(obs_properties_t *props, enum retro_video_codec
 		if (p)
 			obs_property_set_visible(p, kind != 0);
 	}
+	obs_property_t *datamosh = obs_properties_get(props, "codec_datamosh_group");
+	if (datamosh)
+		obs_property_set_visible(datamosh, kind != 0);
 	if (details) {
 		obs_property_set_visible(details, kind != 0 && historical);
 		if (kind) {
@@ -533,6 +548,17 @@ void codec_filter_properties(retro_effects_filter_data_t *data, obs_properties_t
 	obs_property_list_add_int(framing, obs_module_text("RetroEffects.Codec.Framing.Crop"), 2);
 	obs_properties_add_int_slider(props, "codec_video_wet", obs_module_text("RetroEffects.Codec.Wet"), 0, 100, 1);
 	obs_properties_add_bool(props, "codec_video_alpha", obs_module_text("RetroEffects.Codec.Alpha"));
+	obs_properties_t *datamosh = obs_properties_create();
+	obs_properties_add_bool(datamosh, "codec_video_drop_keyframes",
+				obs_module_text("RetroEffects.Codec.Datamosh.DropKeyframes"));
+	obs_properties_add_int_slider(datamosh, "codec_video_pframe_repeat",
+				      obs_module_text("RetroEffects.Codec.Datamosh.PFrameRepeat"), 0, 8, 1);
+	obs_property_t *p = obs_properties_add_float_slider(datamosh, "codec_video_corrupt_rate",
+							    obs_module_text("RetroEffects.Codec.Datamosh.CorruptRate"),
+							    0.0, 100.0, 0.5);
+	obs_property_float_set_suffix(p, "%");
+	obs_properties_add_group(props, "codec_datamosh_group", obs_module_text("RetroEffects.Codec.Datamosh"),
+				 OBS_GROUP_NORMAL, datamosh);
 
 	for (size_t i = 0; i < sizeof(real_codecs) / sizeof(real_codecs[0]); ++i)
 		codec_add_real_controls(props, &real_codecs[i]);
@@ -652,6 +678,9 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 		options.cinepak_codebook_passes = filter->video_cinepak_passes;
 		options.svq1_motion_estimation = filter->video_svq1_motion;
 		options.mjpeg_quantizer = filter->video_mjpeg_quantizer;
+		options.drop_keyframes = filter->video_drop_keyframes;
+		options.pframe_repeat = filter->video_pframe_repeat;
+		options.packet_corrupt_rate = filter->video_corrupt_rate;
 		const bool full_frame = filter->video_framing == 1 ||
 					(filter->video_framing == 0 && filter->historical_profile);
 		if (!retro_video_obs_matches(filter->video, &options, full_frame)) {
@@ -670,9 +699,10 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 			filter->automation_keyframe = false;
 			filter->video_due = true;
 		}
+		base->output_texrender = create_or_reset_texrender_format(
+			base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 		if (!retro_video_obs_render(filter->video, base->input_texrender, base->output_texrender, base->width,
 					    base->height, filter->video_due, filter->video_wet, filter->video_alpha)) {
-			base->rendering = false;
 			skip_filter_frame(base);
 		} else {
 			filter->video_due = false;
@@ -681,7 +711,6 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 	}
 #endif
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -696,7 +725,8 @@ void codec_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	filter->texrender_downsampled_input = create_or_reset_texrender(filter->texrender_downsampled_input);
 	filter->texrender_previous_frame = create_or_reset_texrender(filter->texrender_previous_frame);
@@ -829,37 +859,11 @@ static void codec_load_effect(codec_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_codec != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_codec);
+		retro_effect_cache_release(filter->effect_codec);
 		filter->effect_codec = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/codec.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
-	}
-	filter->effect_codec =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_codec == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load codec.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_codec = retro_effect_cache_acquire("/shaders/codec.effect", retro_effect_device_defines());
+	if (filter->effect_codec != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_codec);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_codec, effect_index);

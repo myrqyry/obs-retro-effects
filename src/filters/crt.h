@@ -11,6 +11,7 @@ struct crt_filter_data {
 	gs_effect_t *effect_crt_composite;
 
 	gs_texrender_t *phospher_mask_texrender;
+	enum gs_color_format phospher_mask_format;
 
 	gs_eparam_t *param_image;
 	gs_eparam_t *param_uv_size;

@@ -19,6 +19,7 @@ struct matrix_rain_filter_data {
 	gs_effect_t *effect_matrix_rain;
 
 	gs_texrender_t *matrix_rain_texrender;
+	enum gs_color_format matrix_rain_texrender_format;
 
 	gs_eparam_t *param_image;
 	gs_eparam_t *param_uv_size;

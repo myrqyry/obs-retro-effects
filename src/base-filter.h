@@ -17,7 +17,6 @@ struct base_filter_data {
 	bool input_texture_generated;
 	gs_texrender_t *input_texrender;
 	enum gs_color_format input_texrender_format;
-	bool output_rendered;
 	gs_texrender_t *output_texrender;
 	enum gs_color_format output_texrender_format;
 
@@ -28,12 +27,10 @@ struct base_filter_data {
 
 	bool rendered;
 	bool skipped;
-	bool rendering;
 
 	uint32_t active_filter;
 
 	uint32_t width;
 	uint32_t height;
 	uint32_t frame;
-	float time;
 };

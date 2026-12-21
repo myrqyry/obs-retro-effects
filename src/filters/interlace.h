@@ -9,6 +9,7 @@ typedef struct interlace_filter_data interlace_filter_data_t;
 struct interlace_filter_data {
 	gs_effect_t *effect_interlace;
 	gs_texrender_t *buffer_texrender;
+	enum gs_color_format buffer_texrender_format;
 
 	gs_eparam_t *param_image;
 	gs_eparam_t *param_prior_frame;

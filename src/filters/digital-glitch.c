@@ -39,7 +39,7 @@ void digital_glitch_destroy(retro_effects_filter_data_t *filter)
 	digital_glitch_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_digital_glitch) {
-		gs_effect_destroy(data->effect_digital_glitch);
+		retro_effect_cache_release(data->effect_digital_glitch);
 	}
 	if (data->horiz_grid_texture) {
 		gs_texture_destroy(data->horiz_grid_texture);
@@ -247,7 +247,6 @@ void digital_glitch_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -438,35 +437,11 @@ static void digital_glitch_load_effect(digital_glitch_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_digital_glitch != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_digital_glitch);
+		retro_effect_cache_release(filter->effect_digital_glitch);
 		filter->effect_digital_glitch = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/digital-glitch.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	filter->effect_digital_glitch =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_digital_glitch == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load scan-lines.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_digital_glitch = retro_effect_cache_acquire("/shaders/digital-glitch.effect", NULL);
+	if (filter->effect_digital_glitch != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_digital_glitch);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_digital_glitch, effect_index);

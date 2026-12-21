@@ -21,10 +21,10 @@ void crt_destroy(retro_effects_filter_data_t *filter)
 	crt_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_crt) {
-		gs_effect_destroy(data->effect_crt);
+		retro_effect_cache_release(data->effect_crt);
 	}
 	if (data->effect_crt_composite) {
-		gs_effect_destroy(data->effect_crt_composite);
+		retro_effect_cache_release(data->effect_crt_composite);
 	}
 	if (data->phospher_mask_texrender) {
 		gs_texrender_destroy(data->phospher_mask_texrender);
@@ -155,7 +155,6 @@ void crt_filter_video_render(retro_effects_filter_data_t *data)
 	base_filter_data_t *base = data->base;
 	crt_filter_data_t *filter = data->active_filter_data;
 	if (filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -188,6 +187,9 @@ static void crt_filter_render_bloom(retro_effects_filter_data_t *data)
 	gs_texrender_t *tmp = filter->phospher_mask_texrender;
 	filter->phospher_mask_texrender = data->bloom_data->output;
 	data->bloom_data->output = tmp;
+	enum gs_color_format format_tmp = filter->phospher_mask_format;
+	filter->phospher_mask_format = data->bloom_data->output_format;
+	data->bloom_data->output_format = format_tmp;
 }
 
 static void crt_filter_render_crt_mask(retro_effects_filter_data_t *data)
@@ -197,7 +199,6 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -209,7 +210,8 @@ static void crt_filter_render_crt_mask(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	filter->phospher_mask_texrender = create_or_reset_texrender(filter->phospher_mask_texrender);
+	filter->phospher_mask_texrender = create_or_reset_texrender_format(
+		filter->phospher_mask_texrender, &filter->phospher_mask_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -271,7 +273,8 @@ static void crt_filter_render_composite(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_image_composite) {
 		gs_effect_set_texture(filter->param_image_composite, image);
@@ -320,41 +323,15 @@ static void crt_load_effect(crt_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_crt != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_crt);
+		retro_effect_cache_release(filter->effect_crt);
 		filter->effect_crt = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/crt.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init(&shader_dstr);
-
-	dstr_printf(&shader_dstr, "#define PHOSPHOR_LAYOUT_%i\n", filter->phosphor_type);
-	dstr_cat(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
-	}
-	filter->effect_crt = (shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_crt == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load crt.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	struct dstr variant = {0};
+	dstr_cat(&variant, retro_effect_device_defines());
+	dstr_catf(&variant, "#define PHOSPHOR_LAYOUT_%i\n", filter->phosphor_type);
+	filter->effect_crt = retro_effect_cache_acquire("/shaders/crt.effect", variant.array);
+	dstr_free(&variant);
+	if (filter->effect_crt != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_crt);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_crt, effect_index);
@@ -380,35 +357,11 @@ static void crt_composite_load_effect(crt_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_crt_composite != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_crt_composite);
+		retro_effect_cache_release(filter->effect_crt_composite);
 		filter->effect_crt_composite = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/crt-composite.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	filter->effect_crt_composite =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_crt_composite == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load crt-composite.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_crt_composite = retro_effect_cache_acquire("/shaders/crt-composite.effect", NULL);
+	if (filter->effect_crt_composite != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_crt_composite);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_crt_composite, effect_index);

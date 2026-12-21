@@ -19,7 +19,7 @@ void cathode_boot_destroy(retro_effects_filter_data_t *filter)
 
 	obs_enter_graphics();
 	if (data->effect_cathode_boot) {
-		gs_effect_destroy(data->effect_cathode_boot);
+		retro_effect_cache_release(data->effect_cathode_boot);
 	}
 	obs_leave_graphics();
 
@@ -150,7 +150,6 @@ void cathode_boot_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -162,7 +161,8 @@ void cathode_boot_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -240,36 +240,11 @@ static void cathode_boot_load_effect(cathode_boot_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_cathode_boot != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_cathode_boot);
+		retro_effect_cache_release(filter->effect_cathode_boot);
 		filter->effect_cathode_boot = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/cathode-boot.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	filter->effect_cathode_boot =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_cathode_boot == NULL) {
-		blog(LOG_WARNING,
-		     "[obs-retro-effects] Unable to load cathode_boot-blue-noise.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_cathode_boot = retro_effect_cache_acquire("/shaders/cathode-boot.effect", NULL);
+	if (filter->effect_cathode_boot != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_cathode_boot);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_cathode_boot, effect_index);

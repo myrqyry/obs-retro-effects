@@ -35,53 +35,108 @@ gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render,
 	return render;
 }
 
-
-#define RETRO_SHADER_CACHE_MAX 32
+#define RETRO_SHADER_CACHE_MAX 64
 struct retro_shader_cache_entry {
-	char path[260];
+	char *path;
+	char *variant;
 	gs_effect_t *effect;
 	int refcount;
 };
 static pthread_mutex_t g_shader_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
 static struct retro_shader_cache_entry g_shader_cache[RETRO_SHADER_CACHE_MAX];
 
-gs_effect_t *retro_effect_cache_acquire(const char *effect_file_path)
+static bool shader_cache_matches(const struct retro_shader_cache_entry *entry, const char *path, const char *variant)
+{
+	return entry->effect && strcmp(entry->path, path) == 0 && strcmp(entry->variant, variant) == 0;
+}
+
+static gs_effect_t *build_shader_effect(const char *effect_file_path, const char *variant)
 {
 	if (!effect_file_path || !*effect_file_path)
 		return NULL;
+	const char *relative_path = effect_file_path;
+	while (*relative_path == '/')
+		++relative_path;
+	char *filename = obs_module_file(relative_path);
+	if (!filename) {
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to locate %s", effect_file_path);
+		return NULL;
+	}
+	char *shader_text = load_shader_from_file(filename);
+	bfree(filename);
+	if (!shader_text || !*shader_text) {
+		bfree(shader_text);
+		return NULL;
+	}
+	struct dstr source = {0};
+	dstr_init_copy(&source, variant ? variant : "");
+	dstr_cat(&source, shader_text);
+	bfree(shader_text);
+	char *errors = NULL;
+	obs_enter_graphics();
+	gs_effect_t *effect = gs_effect_create(source.array, NULL, &errors);
+	obs_leave_graphics();
+	dstr_free(&source);
+	if (!effect) {
+		blog(LOG_WARNING, "[obs-retro-effects] Unable to load %s.  Errors:\n%s", effect_file_path,
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
+	}
+	bfree(errors);
+	return effect;
+}
+
+gs_effect_t *retro_effect_cache_acquire(const char *effect_file_path, const char *variant)
+{
+	if (!effect_file_path || !*effect_file_path)
+		return NULL;
+	if (!variant)
+		variant = "";
 	pthread_mutex_lock(&g_shader_cache_mutex);
-	int free_slot = -1;
 	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
-		if (g_shader_cache[i].effect && strcmp(g_shader_cache[i].path, effect_file_path) == 0) {
+		if (shader_cache_matches(&g_shader_cache[i], effect_file_path, variant)) {
 			g_shader_cache[i].refcount++;
-			gs_effect_t *eff = g_shader_cache[i].effect;
+			gs_effect_t *cached = g_shader_cache[i].effect;
 			pthread_mutex_unlock(&g_shader_cache_mutex);
-			return eff;
+			return cached;
 		}
-		if (!g_shader_cache[i].effect && free_slot < 0)
-			free_slot = i;
 	}
 	pthread_mutex_unlock(&g_shader_cache_mutex);
 
-	gs_effect_t *eff = load_shader_effect(NULL, effect_file_path);
+	gs_effect_t *eff = build_shader_effect(effect_file_path, variant);
 	if (!eff)
 		return NULL;
 
 	pthread_mutex_lock(&g_shader_cache_mutex);
 	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
-		if (g_shader_cache[i].effect && strcmp(g_shader_cache[i].path, effect_file_path) == 0) {
+		if (shader_cache_matches(&g_shader_cache[i], effect_file_path, variant)) {
 			g_shader_cache[i].refcount++;
+			gs_effect_t *shared = g_shader_cache[i].effect;
 			pthread_mutex_unlock(&g_shader_cache_mutex);
 			obs_enter_graphics();
 			gs_effect_destroy(eff);
 			obs_leave_graphics();
-			return g_shader_cache[i].effect;
+			return shared;
+		}
+	}
+	int free_slot = -1;
+	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
+		if (!g_shader_cache[i].effect) {
+			free_slot = i;
+			break;
 		}
 	}
 	if (free_slot >= 0) {
-		snprintf(g_shader_cache[free_slot].path, sizeof(g_shader_cache[free_slot].path), "%s", effect_file_path);
-		g_shader_cache[free_slot].effect = eff;
-		g_shader_cache[free_slot].refcount = 1;
+		g_shader_cache[free_slot].path = bstrdup(effect_file_path);
+		g_shader_cache[free_slot].variant = bstrdup(variant);
+		if (g_shader_cache[free_slot].path && g_shader_cache[free_slot].variant) {
+			g_shader_cache[free_slot].effect = eff;
+			g_shader_cache[free_slot].refcount = 1;
+		} else {
+			bfree(g_shader_cache[free_slot].path);
+			bfree(g_shader_cache[free_slot].variant);
+			g_shader_cache[free_slot].path = NULL;
+			g_shader_cache[free_slot].variant = NULL;
+		}
 	}
 	pthread_mutex_unlock(&g_shader_cache_mutex);
 	return eff;
@@ -91,6 +146,8 @@ void retro_effect_cache_release(gs_effect_t *effect)
 {
 	if (!effect)
 		return;
+	char *path = NULL;
+	char *variant = NULL;
 	pthread_mutex_lock(&g_shader_cache_mutex);
 	for (int i = 0; i < RETRO_SHADER_CACHE_MAX; ++i) {
 		if (g_shader_cache[i].effect == effect) {
@@ -99,16 +156,30 @@ void retro_effect_cache_release(gs_effect_t *effect)
 				pthread_mutex_unlock(&g_shader_cache_mutex);
 				return;
 			}
+			path = g_shader_cache[i].path;
+			variant = g_shader_cache[i].variant;
+			g_shader_cache[i].path = NULL;
+			g_shader_cache[i].variant = NULL;
 			g_shader_cache[i].refcount = 0;
 			g_shader_cache[i].effect = NULL;
-			g_shader_cache[i].path[0] = 0;
 			break;
 		}
 	}
 	pthread_mutex_unlock(&g_shader_cache_mutex);
+	bfree(path);
+	bfree(variant);
 	obs_enter_graphics();
 	gs_effect_destroy(effect);
 	obs_leave_graphics();
+}
+
+const char *retro_effect_device_defines(void)
+{
+	bool opengl = false;
+	obs_enter_graphics();
+	opengl = gs_get_device_type() == GS_DEVICE_OPENGL;
+	obs_leave_graphics();
+	return opengl ? "#define OPENGL 1\n" : "";
 }
 
 void set_blending_parameters()
@@ -148,39 +219,6 @@ bool add_source_to_list(void *data, obs_source_t *source)
 		idx++;
 	obs_property_list_insert_string(p, idx, name, name);
 	return true;
-}
-
-// Loads the shader file at `effect_file_path` into *effect
-gs_effect_t *load_shader_effect(gs_effect_t *effect, const char *effect_file_path)
-{
-	if (effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(effect);
-		effect = NULL;
-		obs_leave_graphics();
-	}
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, effect_file_path);
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-
-	obs_enter_graphics();
-	effect = (shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-
-	if (effect == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load .effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	}
-
-	dstr_free(&filename);
-
-	return effect;
 }
 
 // Resolve local shader includes relative to the containing file. A depth

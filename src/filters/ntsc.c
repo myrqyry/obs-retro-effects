@@ -18,10 +18,10 @@ void ntsc_destroy(retro_effects_filter_data_t *filter)
 	ntsc_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_ntsc_encode) {
-		gs_effect_destroy(data->effect_ntsc_encode);
+		retro_effect_cache_release(data->effect_ntsc_encode);
 	}
 	if (data->effect_ntsc_decode) {
-		gs_effect_destroy(data->effect_ntsc_decode);
+		retro_effect_cache_release(data->effect_ntsc_decode);
 	}
 
 	if (data->encode_texrender) {
@@ -233,7 +233,6 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	ntsc_filter_data_t *filter = data->active_filter_data;
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -307,7 +306,8 @@ void ntsc_filter_video_render(retro_effects_filter_data_t *data)
 	}
 
 	// Pass 2- Decode NTSC Signal to RGB
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	gs_texture_t *image_encoded = gs_texrender_get_texture(filter->encode_texrender);
 	if (!image_encoded || !base->output_texrender) {
@@ -414,40 +414,12 @@ static void ntsc_load_effects(ntsc_filter_data_t *filter)
 static void ntsc_load_effect_encode(ntsc_filter_data_t *filter)
 {
 	if (filter->effect_ntsc_encode != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_ntsc_encode);
+		retro_effect_cache_release(filter->effect_ntsc_encode);
 		filter->effect_ntsc_encode = NULL;
-		obs_leave_graphics();
-	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/ntsc-encode.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_ntsc_encode =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-
-	if (filter->effect_ntsc_encode == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load ntsc-encode.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+		retro_effect_cache_acquire("/shaders/ntsc-encode.effect", retro_effect_device_defines());
+	if (filter->effect_ntsc_encode != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_ntsc_encode);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_ntsc_encode, effect_index);
@@ -475,40 +447,12 @@ static void ntsc_load_effect_encode(ntsc_filter_data_t *filter)
 static void ntsc_load_effect_decode(ntsc_filter_data_t *filter)
 {
 	if (filter->effect_ntsc_decode != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_ntsc_decode);
+		retro_effect_cache_release(filter->effect_ntsc_decode);
 		filter->effect_ntsc_decode = NULL;
-		obs_leave_graphics();
-	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/ntsc-decode.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_ntsc_decode =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-
-	if (filter->effect_ntsc_decode == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load ntsc-decode.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+		retro_effect_cache_acquire("/shaders/ntsc-decode.effect", retro_effect_device_defines());
+	if (filter->effect_ntsc_decode != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_ntsc_decode);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_ntsc_decode, effect_index);

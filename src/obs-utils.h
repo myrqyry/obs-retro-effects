@@ -17,9 +17,8 @@ extern gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render,
 extern void set_blending_parameters();
 extern void set_render_parameters();
 extern bool add_source_to_list(void *data, obs_source_t *source);
-gs_effect_t *load_shader_effect(gs_effect_t *effect,
-				const char *effect_file_path);
-gs_effect_t *retro_effect_cache_acquire(const char *effect_file_path);
+const char *retro_effect_device_defines(void);
+gs_effect_t *retro_effect_cache_acquire(const char *effect_file_path, const char *variant);
 void retro_effect_cache_release(gs_effect_t *effect);
 extern char *load_shader_from_file(const char *file_name);
 extern void setting_visibility(const char *prop_name, bool visible,

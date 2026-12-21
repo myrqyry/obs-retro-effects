@@ -48,6 +48,36 @@ int main(void)
 	assert(vhs_osd_render(out, sizeof(out), &s));
 	unsigned cam = count_alpha(out);
 	assert(cam > 100 && cam != full);
+	/* Optional date, tape label, and blinking REC must affect the bitmap. */
+	s.style = VHS_OSD_VCR;
+	s.transport = VHS_OSD_PLAY;
+	s.seconds = 75;
+	assert(vhs_osd_render(out, sizeof(out), &s));
+	unsigned record_heading = count_alpha(out);
+	unsigned char heading[sizeof(out)];
+	memcpy(heading, out, sizeof(out));
+	s.show_date = true;
+	s.year_offset = -20;
+	assert(vhs_osd_render(out, sizeof(out), &s));
+	assert(count_alpha(out) > record_heading && memcmp(heading, out, sizeof(out)) != 0);
+	s.show_date = false;
+	s.year_offset = 0;
+	strncpy(s.custom_label, "TAPE", sizeof(s.custom_label) - 1);
+	assert(vhs_osd_render(out, sizeof(out), &s));
+	assert(memcmp(heading, out, sizeof(out)) != 0);
+	s.custom_label[0] = 0;
+	s.transport = VHS_OSD_REC;
+	s.blink_rec = true;
+	s.seconds = 0;
+	assert(vhs_osd_render(out, sizeof(out), &s));
+	unsigned char rec_on[sizeof(out)];
+	memcpy(rec_on, out, sizeof(out));
+	s.seconds = 1;
+	assert(vhs_osd_render(out, sizeof(out), &s));
+	assert(memcmp(rec_on, out, sizeof(out)) != 0);
+	s.blink_rec = false;
+	s.transport = VHS_OSD_PLAY;
+	s.seconds = 75;
 	/* No circular or blinking record widget: bitmap characters only. */
 	s.mode = VHS_OSD_HIDDEN;
 	assert(vhs_osd_render(out, sizeof(out), &s));

@@ -20,7 +20,9 @@ struct bloom_data {
 	gs_effect_t *combine_effect;
 
 	gs_texrender_t *brightness_threshold_buffer;
+	enum gs_color_format brightness_threshold_buffer_format;
 	gs_texrender_t *output;
+	enum gs_color_format output_format;
 
 	gs_eparam_t *param_bt_image;
 	gs_eparam_t *param_bt_threshold;

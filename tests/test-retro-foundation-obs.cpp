@@ -979,6 +979,50 @@ int main(int argc, char **argv)
 	obs_data_release(named_values);
 	printf("RETRO_AUTOMATION_NAMED_PRESET=%d\n", int(named_ok));
 	automation_ok &= named_ok;
+	// Parameter tween must validate the target property, reach its final
+	// value, and stop writing once the effect switches away.
+	auto tween = [&](const char *key, double target, double duration, const char *easing) {
+		calldata_t call;
+		calldata_init(&call);
+		calldata_set_string(&call, "key", key);
+		calldata_set_float(&call, "target", target);
+		calldata_set_float(&call, "duration", duration);
+		calldata_set_string(&call, "easing", easing);
+		bool ok = proc_handler_call(procedures, "retro_tween_param", &call) && calldata_bool(&call, "ok");
+		calldata_free(&call);
+		return ok;
+	};
+	bool tween_ok = !tween("scanlines_missing", 10, .1, "linear") && !tween("scanlines_profile", 1, .1, "linear") &&
+			!tween("scanlines_intensity", 500, .1, "linear") &&
+			!tween("scanlines_intensity", 60, -1, "linear") &&
+			tween("scanlines_intensity", 120, .2, "ease_out");
+	double tweened = 0;
+	for (int n = 0; n < 40; ++n) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(30));
+		render_pixels(input, during);
+		auto *values = obs_source_get_settings(automated);
+		tweened = obs_data_get_double(values, "scanlines_intensity");
+		obs_data_release(values);
+		if (tweened == 120)
+			break;
+	}
+	tween_ok &= tweened == 120;
+	tween_ok &= tween("scanlines_intensity", 10, 5, "linear");
+	settle();
+	switch_effect(14, [](obs_data_t *settings) { obs_data_set_double(settings, "digital_glitch_amount", 0); });
+	settle();
+	switch_effect(13, [](obs_data_t *settings) { obs_data_set_double(settings, "scanlines_speed", 0); });
+	auto *tween_values = obs_source_get_settings(automated);
+	const double after_switch = obs_data_get_double(tween_values, "scanlines_intensity");
+	obs_data_release(tween_values);
+	settle();
+	settle();
+	auto *tween_later = obs_source_get_settings(automated);
+	tween_ok &= after_switch == obs_data_get_double(tween_later, "scanlines_intensity") &&
+		    !obs_data_has_user_value(tween_later, "scanlines_intensity");
+	obs_data_release(tween_later);
+	printf("RETRO_AUTOMATION_TWEEN=%d VALUE=%.1f\n", int(tween_ok), tweened);
+	automation_ok &= tween_ok;
 	// RPZA: hold a similar but changed color with a high inter-frame
 	// threshold, then force the shader to encode a fresh frame.
 	set_video_color(60, 60, 60);
@@ -1088,6 +1132,40 @@ int main(int argc, char **argv)
 			obs_data_get_double(worker, "processing_ms") > 0 && obs_data_get_int(worker, "pending") <= 1;
 		obs_data_release(worker);
 		obs_data_release(performance);
+
+		auto *datamosh_props = obs_source_properties(automated);
+		auto *datamosh_group = datamosh_props ? obs_properties_get(datamosh_props, "codec_datamosh_group")
+						      : nullptr;
+		bool datamosh_ok = datamosh_group && obs_property_get_type(datamosh_group) == OBS_PROPERTY_GROUP &&
+				   obs_property_visible(datamosh_group);
+		auto *datamosh_values = obs_source_get_settings(automated);
+		datamosh_ok &= !obs_data_get_bool(datamosh_values, "codec_video_drop_keyframes") &&
+			       obs_data_get_int(datamosh_values, "codec_video_pframe_repeat") == 0 &&
+			       obs_data_get_double(datamosh_values, "codec_video_corrupt_rate") == 0.0;
+		obs_data_set_bool(datamosh_values, "codec_video_drop_keyframes", true);
+		obs_data_set_int(datamosh_values, "codec_video_pframe_repeat", 2);
+		obs_data_set_double(datamosh_values, "codec_video_corrupt_rate", 5.0);
+		obs_source_update(automated, datamosh_values);
+		obs_data_release(datamosh_values);
+		settle();
+		auto *datamosh_read = obs_source_get_settings(automated);
+		datamosh_ok &= obs_data_get_bool(datamosh_read, "codec_video_drop_keyframes") &&
+			       obs_data_get_int(datamosh_read, "codec_video_pframe_repeat") == 2 &&
+			       obs_data_get_double(datamosh_read, "codec_video_corrupt_rate") == 5.0;
+		obs_data_release(datamosh_read);
+		settle();
+		datamosh_ok &= render_pixels(input, afterwards);
+		switch_effect(13, [](obs_data_t *settings) { obs_data_set_double(settings, "scanlines_speed", 0); });
+		switch_effect(10, [](obs_data_t *settings) { obs_data_set_int(settings, "codec_type", 3); });
+		auto *datamosh_reset = obs_source_get_settings(automated);
+		datamosh_ok &= !obs_data_has_user_value(datamosh_reset, "codec_video_drop_keyframes") &&
+			       !obs_data_has_user_value(datamosh_reset, "codec_video_pframe_repeat") &&
+			       !obs_data_has_user_value(datamosh_reset, "codec_video_corrupt_rate");
+		obs_data_release(datamosh_reset);
+		if (datamosh_props)
+			obs_properties_destroy(datamosh_props);
+		printf("RETRO_AUTOMATION_CODEC_DATAMOSH=%d\n", int(datamosh_ok));
+		automation_ok &= datamosh_ok;
 
 		switch_effect(10, [](obs_data_t *settings) { obs_data_set_int(settings, "codec_type", 5); });
 		auto *unsupported = telemetry();
@@ -1289,6 +1367,72 @@ int main(int argc, char **argv)
 	obs_set_output_source(0, nullptr);
 	obs_source_filter_remove(input, glitch);
 	obs_source_release(glitch);
+
+	// Shared shader cache: two instances reuse one compiled effect, and the
+	// survivor keeps rendering after the first instance is destroyed.
+	set_video_color(255, 255, 255);
+	auto make_scanlines = [&](const char *name) {
+		auto *values = obs_data_create();
+		obs_data_set_int(values, "filter_type", 13);
+		obs_data_set_int(values, "scanlines_profile", 0);
+		obs_data_set_double(values, "scanlines_period", 16);
+		obs_data_set_double(values, "scanlines_intensity", 100);
+		obs_data_set_double(values, "scanlines_speed", 0);
+		auto *created = obs_source_create("obs_retro_effects_filter", name, values, nullptr);
+		obs_data_release(values);
+		return created;
+	};
+	auto *cache_a = make_scanlines("cache-a");
+	auto *cache_b = make_scanlines("cache-b");
+	bool cache_ok = cache_a && cache_b;
+	if (cache_ok) {
+		obs_source_filter_add(input, cache_a);
+		settle();
+		std::vector<uint8_t> cache_before, cache_after;
+		cache_ok &= render_pixels(input, cache_before);
+		obs_source_filter_add(input, cache_b);
+		settle();
+		obs_source_filter_remove(input, cache_a);
+		obs_source_release(cache_a);
+		cache_a = nullptr;
+		settle();
+		cache_ok &= render_pixels(input, cache_after) && cache_after == cache_before;
+		obs_source_filter_remove(input, cache_b);
+		obs_source_release(cache_b);
+	} else {
+		if (cache_a)
+			obs_source_release(cache_a);
+		if (cache_b)
+			obs_source_release(cache_b);
+	}
+	// Device/type #define variants must compile separately in the cache.
+	auto render_crt_layout = [&](int layout, std::vector<uint8_t> &frame) {
+		auto *values = obs_data_create();
+		obs_data_set_int(values, "filter_type", 6);
+		obs_data_set_int(values, "crt_phosphor_type", layout);
+		obs_data_set_double(values, "crt_mask_intensity", 100);
+		obs_data_set_double(values, "crt_bloom_intensity", 0);
+		obs_data_set_double(values, "crt_bloom", 0);
+		obs_data_set_double(values, "crt_barrel_distort", 0);
+		obs_data_set_double(values, "crt_vignette", 0);
+		obs_data_set_double(values, "crt_corner_radius", 0);
+		auto *created = obs_source_create("obs_retro_effects_filter", "crt-cache", values, nullptr);
+		obs_data_release(values);
+		if (!created)
+			return false;
+		obs_source_filter_add(input, created);
+		settle();
+		bool ok = render_pixels(input, frame);
+		obs_source_filter_remove(input, created);
+		obs_source_release(created);
+		settle();
+		return ok;
+	};
+	std::vector<uint8_t> crt_layout_a, crt_layout_b;
+	bool crt_cache_ok = render_crt_layout(17, crt_layout_a) && render_crt_layout(0, crt_layout_b) &&
+			    crt_layout_a != crt_layout_b;
+	printf("SHADER_CACHE_SHARED=%d CRT_VARIANT_SPLIT=%d\n", int(cache_ok), int(crt_cache_ok));
+	passed &= cache_ok && crt_cache_ok;
 	obs_source_release(palette);
 	obs_source_release(input);
 	obs_shutdown();

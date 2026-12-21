@@ -2,6 +2,7 @@
 #include "../obs-utils.h"
 #include "dither-cpu-render.h"
 #include "blue-noise-mask.generated.h"
+#include <math.h>
 
 void dither_create(retro_effects_filter_data_t *filter)
 {
@@ -21,7 +22,7 @@ void dither_destroy(retro_effects_filter_data_t *filter)
 	dither_cpu_stop_worker(data);
 	obs_enter_graphics();
 	if (data->effect_dither)
-		gs_effect_destroy(data->effect_dither);
+		retro_effect_cache_release(data->effect_dither);
 	dither_cpu_destroy(data);
 	if (data->blue_noise_mask)
 		gs_texture_destroy(data->blue_noise_mask);
@@ -102,7 +103,12 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	filter->monochromatic = obs_data_get_bool(settings, "dither_mono");
 	filter->round_to_pixel = obs_data_get_bool(settings, "dither_round");
 	filter->serpentine = obs_data_get_bool(settings, "dither_serpentine");
-	filter->diffusion_strength = (float)obs_data_get_double(settings, "dither_diffusion_strength");
+	const double diffusion_strength = obs_data_get_double(settings, "dither_diffusion_strength");
+	filter->diffusion_strength = isfinite(diffusion_strength)
+					     ? (float)(diffusion_strength < 0.0   ? 0.0
+						       : diffusion_strength > 1.0 ? 1.0
+										  : diffusion_strength)
+					     : 1.f;
 	filter->contrast = (float)obs_data_get_double(settings, "dither_contrast") * 255.0f;
 	filter->gamma = (float)obs_data_get_double(settings, "dither_gamma");
 	filter->offset.x = (float)obs_data_get_double(settings, "dither_offset_x");
@@ -112,8 +118,6 @@ void dither_filter_update(retro_effects_filter_data_t *data, obs_data_t *setting
 	    previous.contrast != filter->contrast || previous.gamma != filter->gamma ||
 	    previous.offset.x != filter->offset.x || previous.offset.y != filter->offset.y ||
 	    previous.round_to_pixel != filter->round_to_pixel ||
-	    previous.serpentine != filter->serpentine ||
-	    previous.diffusion_strength != filter->diffusion_strength ||
 	    previous.serpentine != filter->serpentine ||
 	    previous.diffusion_strength != filter->diffusion_strength ||
 	    previous.palette_id != filter->palette_id ||
@@ -135,6 +139,8 @@ void dither_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "dither_type", DITHER_TYPE_ORDERED);
 	obs_data_set_default_bool(settings, "dither_mono", false);
 	obs_data_set_default_bool(settings, "dither_round", true);
+	obs_data_set_default_bool(settings, "dither_serpentine", false);
+	obs_data_set_default_double(settings, "dither_diffusion_strength", 1.0);
 	obs_data_set_default_int(settings, "dither_size", 1);
 	obs_data_set_default_double(settings, "dither_contrast", 0.0);
 	obs_data_set_default_double(settings, "dither_gamma", 1.0);
@@ -196,10 +202,8 @@ void dither_filter_properties(retro_effects_filter_data_t *data, obs_properties_
 	obs_property_t *dither_round =
 		obs_properties_add_bool(props, "dither_round", obs_module_text("RetroEffects.Dither.RoundToPixel"));
 	obs_properties_add_bool(props, "dither_serpentine", obs_module_text("RetroEffects.Dither.Serpentine"));
-	obs_property_t *ds = obs_properties_add_float_slider(props, "dither_diffusion_strength",
-						       obs_module_text("RetroEffects.Dither.DiffusionStrength"),
-						       0.0, 1.0, 0.05);
-	UNUSED_PARAMETER(ds);
+	obs_properties_add_float_slider(props, "dither_diffusion_strength",
+					obs_module_text("RetroEffects.Dither.DiffusionStrength"), 0.0, 1.0, 0.05);
 	obs_property_set_modified_callback2(dither_round, dither_round_to_pixel_modified, data->active_filter_data);
 
 	// Contrast
@@ -230,7 +234,6 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -242,7 +245,8 @@ void dither_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -346,10 +350,8 @@ static void dither_load_effect(dither_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_dither != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_dither);
+		retro_effect_cache_release(filter->effect_dither);
 		filter->effect_dither = NULL;
-		obs_leave_graphics();
 	}
 
 	/* A shader reload must not leave dangling parameter references. */
@@ -367,41 +369,16 @@ static void dither_load_effect(dither_filter_data_t *filter)
 	filter->param_palette_enabled = NULL;
 	filter->param_palette_primary = NULL;
 	filter->param_palette_second = NULL;
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/dither-blue-noise.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, "#define USE_BAYER");
+	struct dstr variant = {0};
+	dstr_cat(&variant, retro_effect_device_defines());
 	int bayer_size = filter->bayer_size > 0 ? filter->bayer_size : 4;
-	dstr_catf(&shader_dstr, "%i\n", bayer_size);
-
-	if (filter->round_to_pixel) {
-		dstr_cat(&shader_dstr, "#define ROUND_UV_TO_PIXEL\n");
-	}
-
-	dstr_cat(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
-	}
-	filter->effect_dither =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_dither == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load dither-blue-noise.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	dstr_cat(&variant, "#define USE_BAYER");
+	dstr_catf(&variant, "%i\n", bayer_size);
+	if (filter->round_to_pixel)
+		dstr_cat(&variant, "#define ROUND_UV_TO_PIXEL\n");
+	filter->effect_dither = retro_effect_cache_acquire("/shaders/dither-blue-noise.effect", variant.array);
+	dstr_free(&variant);
+	if (filter->effect_dither != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_dither);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_dither, effect_index);

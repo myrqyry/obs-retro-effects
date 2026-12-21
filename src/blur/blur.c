@@ -23,13 +23,13 @@ void blur_destroy(retro_effects_filter_data_t *filter)
 
 	obs_enter_graphics();
 	if (filter->blur_data->gaussian_effect) {
-		gs_effect_destroy(filter->blur_data->gaussian_effect);
+		retro_effect_cache_release(filter->blur_data->gaussian_effect);
 	}
 	if (filter->blur_data->dual_kawase_up_effect) {
-		gs_effect_destroy(filter->blur_data->dual_kawase_up_effect);
+		retro_effect_cache_release(filter->blur_data->dual_kawase_up_effect);
 	}
 	if (filter->blur_data->dual_kawase_down_effect) {
-		gs_effect_destroy(filter->blur_data->dual_kawase_down_effect);
+		retro_effect_cache_release(filter->blur_data->dual_kawase_down_effect);
 	}
 
 	for (size_t i = 0; i < KAWASE_MAX_LEVELS; ++i) {
@@ -39,9 +39,6 @@ void blur_destroy(retro_effects_filter_data_t *filter)
 
 	if (filter->blur_data->blur_buffer_1) {
 		gs_texrender_destroy(filter->blur_data->blur_buffer_1);
-	}
-	if (filter->blur_data->blur_buffer_2) {
-		gs_texrender_destroy(filter->blur_data->blur_buffer_2);
 	}
 	if (filter->blur_data->blur_output) {
 		gs_texrender_destroy(filter->blur_data->blur_output);
@@ -60,8 +57,8 @@ void blur_destroy(retro_effects_filter_data_t *filter)
 
 /* Down/up passes use the existing normalized Kawase kernels. Sample spacing
  * is in source texels; intermediate targets are reused without feedback. */
-static bool kawase_pass(gs_texture_t *src, gs_texrender_t **target, gs_effect_t *effect, uint32_t w, uint32_t h,
-			float step)
+static bool kawase_pass(gs_texture_t *src, gs_texrender_t **target, enum gs_color_format *target_format,
+			gs_effect_t *effect, uint32_t w, uint32_t h, float step)
 {
 	if (!src || !effect || !w || !h)
 		return false;
@@ -69,7 +66,7 @@ static bool kawase_pass(gs_texture_t *src, gs_texrender_t **target, gs_effect_t 
 	gs_eparam_t *texel = gs_effect_get_param_by_name(effect, "texel_step");
 	if (!image || !texel)
 		return false;
-	*target = create_or_reset_texrender(*target);
+	*target = create_or_reset_texrender_format(*target, target_format, gs_texture_get_color_format(src));
 	if (!*target)
 		return false;
 	struct vec2 size;
@@ -97,8 +94,9 @@ bool dual_kawase_blur(gs_texture_t *texture, blur_data_t *data, float radius)
 		return false;
 	if (!data->kawase_load_attempted) {
 		data->kawase_load_attempted = true;
-		data->dual_kawase_down_effect = load_shader_effect(NULL, "/shaders/dual_kawase_down_sample.effect");
-		data->dual_kawase_up_effect = load_shader_effect(NULL, "/shaders/dual_kawase_up_sample.effect");
+		data->dual_kawase_down_effect =
+			retro_effect_cache_acquire("/shaders/dual_kawase_down_sample.effect", NULL);
+		data->dual_kawase_up_effect = retro_effect_cache_acquire("/shaders/dual_kawase_up_sample.effect", NULL);
 	}
 	if (!data->dual_kawase_down_effect || !data->dual_kawase_up_effect)
 		return false;
@@ -121,14 +119,16 @@ bool dual_kawase_blur(gs_texture_t *texture, blur_data_t *data, float radius)
 	const float step = fmaxf(0.5f, fminf(4.f, radius / (scale * 2.f)));
 	gs_texture_t *src = texture;
 	for (int i = 0; i < levels; ++i) {
-		if (!kawase_pass(src, &data->kawase_levels[i], data->dual_kawase_down_effect, widths[i + 1],
-				 heights[i + 1], step))
+		if (!kawase_pass(src, &data->kawase_levels[i], &data->kawase_levels_format[i],
+				 data->dual_kawase_down_effect, widths[i + 1], heights[i + 1], step))
 			return false;
 		src = gs_texrender_get_texture(data->kawase_levels[i]);
 	}
 	for (int i = levels - 1; i >= 0; --i) {
 		gs_texrender_t **target = i ? &data->kawase_levels[i - 1] : &data->blur_output;
-		if (!kawase_pass(src, target, data->dual_kawase_up_effect, widths[i], heights[i], step))
+		enum gs_color_format *target_format = i ? &data->kawase_levels_format[i - 1]
+							: &data->blur_output_format;
+		if (!kawase_pass(src, target, target_format, data->dual_kawase_up_effect, widths[i], heights[i], step))
 			return false;
 		src = gs_texrender_get_texture(*target);
 	}
@@ -150,13 +150,16 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 	uint32_t width = gs_texture_get_width(texture);
 	uint32_t height = gs_texture_get_height(texture);
 
+	const enum gs_color_format format = gs_texture_get_color_format(texture);
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->blur_output = create_or_reset_texrender(data->blur_output);
+		data->blur_output =
+			create_or_reset_texrender_format(data->blur_output, &data->blur_output_format, format);
 		texrender_set_texture(texture, data->blur_output);
 		return;
 	}
 
-	data->blur_buffer_1 = create_or_reset_texrender(data->blur_buffer_1);
+	data->blur_buffer_1 =
+		create_or_reset_texrender_format(data->blur_buffer_1, &data->blur_buffer_1_format, format);
 
 	// 1. First pass- apply 1D blur kernel to horizontal dir.
 	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
@@ -215,7 +218,8 @@ void gaussian_area_blur(gs_texture_t *texture, blur_data_t *data)
 		gs_effect_set_vec2(data->param_texel_step, &texel_step);
 	}
 
-	data->blur_output = create_or_reset_texrender(data->blur_output);
+	data->blur_output = create_or_reset_texrender_format(data->blur_output, &data->blur_output_format,
+							     gs_texture_get_color_format(texture2));
 
 	if (gs_texrender_begin(data->blur_output, width, height)) {
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
@@ -241,8 +245,10 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 	uint32_t width = gs_texture_get_width(texture);
 	uint32_t height = gs_texture_get_height(texture);
 
+	const enum gs_color_format format = gs_texture_get_color_format(texture);
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->blur_output = create_or_reset_texrender(data->blur_output);
+		data->blur_output =
+			create_or_reset_texrender_format(data->blur_output, &data->blur_output_format, format);
 		texrender_set_texture(texture, data->blur_output);
 		return;
 	}
@@ -282,7 +288,7 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 
 	set_blending_parameters();
 
-	data->blur_output = create_or_reset_texrender(data->blur_output);
+	data->blur_output = create_or_reset_texrender_format(data->blur_output, &data->blur_output_format, format);
 
 	const char *technique = "Draw";
 
@@ -299,17 +305,15 @@ void gaussian_directional_blur(gs_texture_t *texture, blur_data_t *data)
 static void load_1d_gaussian_effect(blur_data_t *filter)
 {
 	if (filter->gaussian_effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->gaussian_effect);
+		retro_effect_cache_release(filter->gaussian_effect);
 		filter->gaussian_effect = NULL;
-		obs_leave_graphics();
 	}
 
 	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
 					       ? "/shaders/gaussian_1d.effect"
 					       : "/shaders/gaussian_1d_texture.effect";
 
-	filter->gaussian_effect = load_shader_effect(filter->gaussian_effect, effect_file_path);
+	filter->gaussian_effect = retro_effect_cache_acquire(effect_file_path, NULL);
 	if (filter->gaussian_effect) {
 		size_t effect_count = gs_effect_get_num_params(filter->gaussian_effect);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {

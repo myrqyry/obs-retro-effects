@@ -14,7 +14,7 @@ void chromatic_aberration_destroy(retro_effects_filter_data_t *filter)
 	chromatic_aberration_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_chromatic_aberration) {
-		gs_effect_destroy(data->effect_chromatic_aberration);
+		retro_effect_cache_release(data->effect_chromatic_aberration);
 	}
 
 	obs_leave_graphics();
@@ -132,7 +132,6 @@ void chromatic_aberration_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -144,7 +143,8 @@ void chromatic_aberration_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -200,31 +200,11 @@ static void chromatic_aberration_set_functions(retro_effects_filter_data_t *filt
 static void chromatic_aberration_load_effect(chromatic_aberration_filter_data_t *filter)
 {
 	if (filter->effect_chromatic_aberration != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_chromatic_aberration);
+		retro_effect_cache_release(filter->effect_chromatic_aberration);
 		filter->effect_chromatic_aberration = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/chromatic-aberration.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	obs_enter_graphics();
-	filter->effect_chromatic_aberration =
-		(shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-	if (filter->effect_chromatic_aberration == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load chromatic-aberration.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_chromatic_aberration = retro_effect_cache_acquire("/shaders/chromatic-aberration.effect", NULL);
+	if (filter->effect_chromatic_aberration != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_chromatic_aberration);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param =

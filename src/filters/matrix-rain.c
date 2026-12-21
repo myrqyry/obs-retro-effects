@@ -8,11 +8,9 @@ void matrix_rain_create(retro_effects_filter_data_t *filter)
 	filter->active_filter_data = data;
 	data->reload_effect = false;
 	matrix_rain_set_functions(filter);
-	struct dstr filepath = {0};
-	dstr_cat(&filepath, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filepath, "/presets/matrix-rain.json");
-	data->textures_data = obs_data_create_from_json_file(filepath.array);
-	dstr_free(&filepath);
+	char *filepath = obs_module_file("presets/matrix-rain.json");
+	data->textures_data = filepath ? obs_data_create_from_json_file(filepath) : NULL;
+	bfree(filepath);
 
 	dstr_init_copy(&data->custom_texture_file, "a");
 
@@ -27,7 +25,7 @@ void matrix_rain_destroy(retro_effects_filter_data_t *filter)
 	matrix_rain_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_matrix_rain) {
-		gs_effect_destroy(data->effect_matrix_rain);
+		retro_effect_cache_release(data->effect_matrix_rain);
 	}
 
 	if (data->font_texture) {
@@ -118,12 +116,13 @@ void matrix_rain_filter_update(retro_effects_filter_data_t *data, obs_data_t *se
 			const char *filename = obs_data_get_string(texture_dat, "file");
 			float num_chars = (float)obs_data_get_int(texture_dat, "chars");
 
-			struct dstr font_image_path = {0};
-			dstr_cat(&font_image_path, obs_get_module_data_path(obs_current_module()));
-			dstr_cat(&font_image_path, filename);
-
-			set_character_texture(filter, font_image_path.array, num_chars);
-			dstr_free(&font_image_path);
+			const char *relative = filename;
+			while (relative && *relative == '/')
+				++relative;
+			char *font_image_path = relative && *relative ? obs_module_file(relative) : NULL;
+			if (font_image_path)
+				set_character_texture(filter, font_image_path, num_chars);
+			bfree(font_image_path);
 			obs_data_array_release(data_array);
 			obs_data_release(texture_dat);
 		}
@@ -297,7 +296,6 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -311,14 +309,14 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 	// }
 
 	if (!effect || !image || !filter->font_texture || filter->font_num_chars < 1.0f || !filter->param_font_image) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
 
 	//base->output_texrender =
 	//	create_or_reset_texrender(base->output_texrender);
-	filter->matrix_rain_texrender = create_or_reset_texrender(filter->matrix_rain_texrender);
+	filter->matrix_rain_texrender = create_or_reset_texrender_format(
+		filter->matrix_rain_texrender, &filter->matrix_rain_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -407,6 +405,9 @@ void matrix_rain_filter_video_render(retro_effects_filter_data_t *data)
 	gs_texrender_t *tmp = base->output_texrender;
 	base->output_texrender = data->bloom_data->output;
 	data->bloom_data->output = tmp;
+	enum gs_color_format format_tmp = base->output_texrender_format;
+	base->output_texrender_format = data->bloom_data->output_format;
+	data->bloom_data->output_format = format_tmp;
 }
 
 static void matrix_rain_set_functions(retro_effects_filter_data_t *filter)
@@ -424,39 +425,12 @@ static void matrix_rain_load_effect(matrix_rain_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_matrix_rain != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_matrix_rain);
+		retro_effect_cache_release(filter->effect_matrix_rain);
 		filter->effect_matrix_rain = NULL;
-		obs_leave_graphics();
-	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/matrix-rain.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_matrix_rain =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_matrix_rain == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load matrix-rain.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+		retro_effect_cache_acquire("/shaders/matrix-rain.effect", retro_effect_device_defines());
+	if (filter->effect_matrix_rain != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_matrix_rain);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_matrix_rain, effect_index);

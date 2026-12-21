@@ -57,7 +57,6 @@ static void *retro_effects_filter_create(obs_data_t *settings, obs_source_t *sou
 	filter->base->output_texrender_format = GS_RGBA;
 	filter->base->param_output_image = NULL;
 	filter->base->rendered = false;
-	filter->base->rendering = false;
 	filter->base->frame = 0;
 	filter->frames_skipped = 0;
 	filter->initial_load = true;
@@ -85,7 +84,7 @@ static void retro_effects_filter_destroy(void *data)
 		gs_texrender_destroy(filter->base->output_texrender);
 	}
 	if (filter->base->output_effect) {
-		gs_effect_destroy(filter->base->output_effect);
+		retro_effect_cache_release(filter->base->output_effect);
 	}
 	obs_leave_graphics();
 
@@ -153,7 +152,6 @@ static void retro_effects_filter_video_render(void *data, gs_effect_t *effect)
 		return;
 	}
 
-	base->rendering = true;
 	base->skipped = false;
 
 	if (filter->filter_video_render)
@@ -164,7 +162,6 @@ static void retro_effects_filter_video_render(void *data, gs_effect_t *effect)
 	if (!base->skipped)
 		draw_output(filter);
 	base->rendered = true;
-	base->rendering = false;
 }
 
 static obs_properties_t *retro_effects_filter_properties(void *data)
@@ -221,13 +218,13 @@ static obs_properties_t *retro_effects_filter_properties(void *data)
 
 static bool filter_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
-	// retro_effects_filter_data_t *filter = data;
-	UNUSED_PARAMETER(data);
 	UNUSED_PARAMETER(props);
 	UNUSED_PARAMETER(p);
-	UNUSED_PARAMETER(settings);
-
-	return false;
+	retro_effects_filter_data_t *filter = data;
+	if (!filter || !settings)
+		return false;
+	/* Switching effects replaces the effect-specific property subtree. */
+	return (int)obs_data_get_int(settings, "filter_type") != filter->active_filter;
 }
 
 static void load_filter(retro_effects_filter_data_t *filter, int old_type)
@@ -332,41 +329,16 @@ static void retro_effects_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "retro_bloom_algorithm", 0);
 }
 
-static void retro_effects_render_filter(retro_effects_filter_data_t *filter)
-{
-	gs_texrender_t *tmp = filter->base->output_texrender;
-	filter->base->output_texrender = filter->base->input_texrender;
-	filter->base->input_texrender = tmp;
-}
-
 static void load_output_effect(retro_effects_filter_data_t *filter)
 {
 	if (filter->base->output_effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->base->output_effect);
+		retro_effect_cache_release(filter->base->output_effect);
 		filter->base->output_effect = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/render_output.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	obs_enter_graphics();
-	filter->base->output_effect =
-		(shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-	if (filter->base->output_effect == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load output.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->base->param_output_image = NULL;
+	filter->base->param_wet_mix = NULL;
+	filter->base->output_effect = retro_effect_cache_acquire("/shaders/render_output.effect", NULL);
+	if (filter->base->output_effect != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->base->output_effect);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->base->output_effect, effect_index);

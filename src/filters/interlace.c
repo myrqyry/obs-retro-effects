@@ -17,7 +17,7 @@ void interlace_destroy(retro_effects_filter_data_t *filter)
 	interlace_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_interlace) {
-		gs_effect_destroy(data->effect_interlace);
+		retro_effect_cache_release(data->effect_interlace);
 	}
 	if (data->buffer_texrender) {
 		gs_texrender_destroy(data->buffer_texrender);
@@ -73,7 +73,6 @@ void interlace_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -88,9 +87,13 @@ void interlace_filter_video_render(retro_effects_filter_data_t *data)
 	gs_texrender_t *tmp = base->output_texrender;
 	base->output_texrender = filter->buffer_texrender;
 	filter->buffer_texrender = tmp;
+	enum gs_color_format format_tmp = base->output_texrender_format;
+	base->output_texrender_format = filter->buffer_texrender_format;
+	filter->buffer_texrender_format = format_tmp;
 	gs_texture_t *prior_frame = gs_texrender_get_texture(filter->buffer_texrender);
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -142,30 +145,11 @@ static void interlace_set_functions(retro_effects_filter_data_t *filter)
 static void load_interlace_effect(interlace_filter_data_t *filter)
 {
 	if (filter->effect_interlace != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_interlace);
+		retro_effect_cache_release(filter->effect_interlace);
 		filter->effect_interlace = NULL;
-		obs_leave_graphics();
 	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/interlace.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	obs_enter_graphics();
-	filter->effect_interlace = (shader_text && *shader_text ? gs_effect_create(shader_text, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-	if (filter->effect_interlace == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load interlace.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+	filter->effect_interlace = retro_effect_cache_acquire("/shaders/interlace.effect", NULL);
+	if (filter->effect_interlace != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_interlace);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_interlace, effect_index);

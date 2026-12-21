@@ -18,7 +18,7 @@ void analog_glitch_destroy(retro_effects_filter_data_t *filter)
 	analog_glitch_filter_data_t *data = filter->active_filter_data;
 	obs_enter_graphics();
 	if (data->effect_analog_glitch) {
-		gs_effect_destroy(data->effect_analog_glitch);
+		retro_effect_cache_release(data->effect_analog_glitch);
 	}
 
 	obs_leave_graphics();
@@ -180,7 +180,6 @@ void analog_glitch_filter_video_render(retro_effects_filter_data_t *data)
 
 	get_input_source(base);
 	if (!base->input_texture_generated || filter->loading_effect) {
-		base->rendering = false;
 		skip_filter_frame(base);
 		return;
 	}
@@ -192,7 +191,8 @@ void analog_glitch_filter_video_render(retro_effects_filter_data_t *data)
 		return;
 	}
 
-	base->output_texrender = create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender_format(
+		base->output_texrender, &base->output_texrender_format, base->input_texrender_format);
 
 	if (filter->param_uv_size) {
 		struct vec2 uv_size;
@@ -295,41 +295,12 @@ static void analog_glitch_load_effect(analog_glitch_filter_data_t *filter)
 {
 	filter->loading_effect = true;
 	if (filter->effect_analog_glitch != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->effect_analog_glitch);
+		retro_effect_cache_release(filter->effect_analog_glitch);
 		filter->effect_analog_glitch = NULL;
-		obs_leave_graphics();
-	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/analog-glitch.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	struct dstr shader_dstr = {0};
-	dstr_init_copy(&shader_dstr, shader_text ? shader_text : "");
-
-	//dstr_cat(&shader_dstr, shader_text);
-
-	obs_enter_graphics();
-	int device_type = gs_get_device_type();
-	if (device_type == GS_DEVICE_OPENGL) {
-		dstr_insert(&shader_dstr, 0, "#define OPENGL 1\n");
 	}
 	filter->effect_analog_glitch =
-		(shader_text && *shader_text ? gs_effect_create(shader_dstr.array, NULL, &errors) : NULL);
-	obs_leave_graphics();
-
-	dstr_free(&shader_dstr);
-	bfree(shader_text);
-	if (filter->effect_analog_glitch == NULL) {
-		blog(LOG_WARNING, "[obs-retro-effects] Unable to load analog-gitch.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
+		retro_effect_cache_acquire("/shaders/analog-glitch.effect", retro_effect_device_defines());
+	if (filter->effect_analog_glitch != NULL) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_analog_glitch);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
 			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_analog_glitch, effect_index);

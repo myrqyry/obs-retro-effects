@@ -23,12 +23,11 @@ void bloom_destroy(retro_effects_filter_data_t *filter)
 
 	obs_enter_graphics();
 	if (filter->bloom_data->brightness_threshold_effect) {
-		gs_effect_destroy(
-			filter->bloom_data->brightness_threshold_effect);
+		retro_effect_cache_release(filter->bloom_data->brightness_threshold_effect);
 	}
 
 	if (filter->bloom_data->combine_effect) {
-		gs_effect_destroy(filter->bloom_data->combine_effect);
+		retro_effect_cache_release(filter->bloom_data->combine_effect);
 	}
 
 	if (filter->bloom_data->brightness_threshold_buffer) {
@@ -60,8 +59,10 @@ bool bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 
 	uint32_t width = gs_texture_get_width(texture);
 	uint32_t height = gs_texture_get_height(texture);
+	const enum gs_color_format format = gs_texture_get_color_format(texture);
 
-	bloom_data->brightness_threshold_buffer = create_or_reset_texrender(bloom_data->brightness_threshold_buffer);
+	bloom_data->brightness_threshold_buffer = create_or_reset_texrender_format(
+		bloom_data->brightness_threshold_buffer, &bloom_data->brightness_threshold_buffer_format, format);
 
 	// 1. Extract bright pixels before either blur algorithm.
 	if (bloom_data->param_bt_image) {
@@ -124,7 +125,7 @@ bool bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 	if (bloom_data->param_combine_intensity) {
 		gs_effect_set_float(bloom_data->param_combine_intensity, bloom_data->bloom_intensity);
 	}
-	bloom_data->output = create_or_reset_texrender(bloom_data->output);
+	bloom_data->output = create_or_reset_texrender_format(bloom_data->output, &bloom_data->output_format, format);
 
 	set_blending_parameters();
 
@@ -143,16 +144,13 @@ bool bloom_render(gs_texture_t *texture, bloom_data_t *bloom_data)
 static void load_brightness_threshold_effect(bloom_data_t *filter)
 {
 	if (filter->brightness_threshold_effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->brightness_threshold_effect);
+		retro_effect_cache_release(filter->brightness_threshold_effect);
 		filter->brightness_threshold_effect = NULL;
-		obs_leave_graphics();
 	}
 
 	const char *effect_file_path = "/shaders/brightness-threshold.effect";
 
-	filter->brightness_threshold_effect = load_shader_effect(
-		filter->brightness_threshold_effect, effect_file_path);
+	filter->brightness_threshold_effect = retro_effect_cache_acquire(effect_file_path, NULL);
 	if (filter->brightness_threshold_effect) {
 		size_t effect_count = gs_effect_get_num_params(
 			filter->brightness_threshold_effect);
@@ -176,16 +174,13 @@ static void load_brightness_threshold_effect(bloom_data_t *filter)
 static void load_bloom_combine_effect(bloom_data_t *filter)
 {
 	if (filter->combine_effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->combine_effect);
+		retro_effect_cache_release(filter->combine_effect);
 		filter->combine_effect = NULL;
-		obs_leave_graphics();
 	}
 
 	const char *effect_file_path = "/shaders/bloom-combine.effect";
 
-	filter->combine_effect =
-		load_shader_effect(filter->combine_effect, effect_file_path);
+	filter->combine_effect = retro_effect_cache_acquire(effect_file_path, NULL);
 	if (filter->combine_effect) {
 		size_t effect_count =
 			gs_effect_get_num_params(filter->combine_effect);
