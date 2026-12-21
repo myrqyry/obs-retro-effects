@@ -130,6 +130,27 @@ static void settle()
 {
 	std::this_thread::sleep_for(std::chrono::milliseconds(150));
 }
+static bool wait_for_effect(obs_source_t *source, int effect)
+{
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+	do {
+		calldata_t call;
+		calldata_init(&call);
+		bool ready = false;
+		if (proc_handler_call(obs_source_get_proc_handler(source), "retro_get_telemetry", &call)) {
+			const char *json = calldata_string(&call, "json");
+			obs_data_t *doc = json ? obs_data_create_from_json(json) : nullptr;
+			ready = doc && obs_data_get_int(doc, "effect") == effect;
+			obs_data_release(doc);
+		}
+		calldata_free(&call);
+		if (ready)
+			return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	} while (std::chrono::steady_clock::now() < deadline);
+	printf("EFFECT_READY_%d=0\n", effect);
+	return false;
+}
 int main(int argc, char **argv)
 {
 	if (argc != 3)
@@ -791,7 +812,7 @@ int main(int argc, char **argv)
 			continue;
 		}
 		obs_source_filter_add(input, effect_source);
-		settle();
+		all_presets &= wait_for_effect(effect_source, mode);
 		auto *props = obs_source_properties(effect_source);
 		auto *button = props ? obs_properties_get(props, "retro_preset_export") : nullptr;
 		if (button)
@@ -895,6 +916,7 @@ int main(int argc, char **argv)
 		configure(settings);
 		obs_source_update(automated, settings);
 		obs_data_release(settings);
+		automation_ok &= wait_for_effect(automated, effect);
 		settle();
 	};
 	auto wait_complete = [&](int count) {
@@ -1036,14 +1058,17 @@ int main(int argc, char **argv)
 		obs_data_set_double(settings, "codec_rpza_threshold_solid", .2);
 		obs_data_set_double(settings, "codec_rpza_threshold_gradient", .2);
 	});
-	bool keyframe = render_pixels(input, baseline);
+	bool baseline_ok = render_pixels(input, baseline) && pixel_is(baseline, 0x3c3c3c, 16);
 	set_video_color(90, 90, 90);
 	settle();
-	keyframe &= render_pixels(input, during) && during == baseline;
-	keyframe &= trigger("codec_force_keyframe", .1) && wait_complete(5);
+	bool frame_held = render_pixels(input, during) && during == baseline;
+	bool requested = trigger("codec_force_keyframe", .1) && wait_complete(5);
 	settle();
-	keyframe &= render_pixels(input, afterwards) && afterwards != baseline && pixel_is(afterwards, 0x5a5a5a, 16);
-	printf("RETRO_AUTOMATION_RPZA_KEYFRAME=%d\n", int(keyframe));
+	bool refreshed = render_pixels(input, afterwards) && afterwards != baseline &&
+			 pixel_is(afterwards, 0x5a5a5a, 16);
+	bool keyframe = baseline_ok && frame_held && requested && refreshed;
+	printf("RETRO_AUTOMATION_RPZA_KEYFRAME=%d BASELINE=%d HELD=%d REQUESTED=%d REFRESHED=%d\n", int(keyframe),
+	       int(baseline_ok), int(frame_held), int(requested), int(refreshed));
 	automation_ok &= keyframe;
 	auto transport = [&](int mode) {
 		calldata_t call;
